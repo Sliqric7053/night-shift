@@ -1,7 +1,7 @@
 """Build the editable Berlin courier kit, then export three local glTF libraries.
 blender -b --factory-startup --python-exit-code 1 --python source/export-assets.py
 Blender units are metres, Z up, +Y in race direction. Each object is a draw batch
-or one independently articulated part. Tint is linear RGB. Surface U is emission.
+or one independently articulated part. Tint is linear RGB. Surface U is emission. Pilot V stores the six rigid arm joints as 1-joint.
 """
 import bpy, math, os, random
 from math import cos, sin, pi
@@ -39,6 +39,7 @@ power=nodes.new('ShaderNodeMath');power.operation='MULTIPLY';power.inputs[1].def
 links.new(tex.outputs['UV'],sep.inputs[0]);links.new(sep.outputs[0],power.inputs[0])
 links.new(tint.outputs[0],bs.inputs['Base Color']);links.new(tint.outputs[0],bs.inputs['Emission Color']);links.new(power.outputs[0],bs.inputs['Emission Strength']);bs.inputs['Roughness'].default_value=.38
 batches={}
+joint=0
 def group(name):
  global lib
  lib=bpy.data.collections.new(name)
@@ -53,17 +54,17 @@ def finish():
  mesh.materials.append(mat)
  col=mesh.color_attributes.new(name='Tint',type='BYTE_COLOR',domain='CORNER')
  uv=mesh.uv_layers.new(name='Surface')
- for poly,(c,e),s in zip(mesh.polygons,surfaces,smooth):
+ for poly,(c,e,bone),s in zip(mesh.polygons,surfaces,smooth):
   poly.use_smooth=s
   for i in poly.loop_indices:
    col.data[i].color=color(c)
-   uv.data[i].uv=(e,1)
+   uv.data[i].uv=(e,1-bone)
  batches[lib.name].append(ob)
  print(tag,'triangles',sum(len(f)-2 for f in faces))
  return ob
 def verts(a):
  start=len(points);points.extend([tuple(V(p)-pivot) for p in a]);return list(range(start,len(points)))
-def face(a,c,e=0,s=False):faces.append(a);surfaces.append((c,e));smooth.append(s)
+def face(a,c,e=0,s=False):faces.append(a);surfaces.append((c,e,joint));smooth.append(s)
 def quad(a,b,c,d,col,em=0):face(verts([a,b,c,d]),col,em)
 def box(x,y,z,w,d,h,c,e=0,rx=0,ry=0,rz=0):
  R=Matrix.Rotation(rz,3,'Z')@Matrix.Rotation(ry,3,'Y')@Matrix.Rotation(rx,3,'X') if rx or ry or rz else None
@@ -191,13 +192,19 @@ tube((0,.157,1.43),(0,.242,1.582),.101,ink,n=10)
 for s in (-1,1):
  shoulder=(s*.218,.136,1.432);elbow=(s*.35,.144,1.174);grip=(s*.285,.411,.96)
  profile([(s*.218,.136,1.357,.071,.069),(s*.218,.136,1.438,.105,.106),(s*.218,.136,1.491,.082,.08),(s*.218,.136,1.526,.033,.036)],'ff6339',n=9)
+ # Keep both arms in the single Pilot draw. UV.v maps the upper sleeve,
+ # lower sleeve and glove to independently solved shoulder and elbow poses.
+ joint=1 if s<0 else 4
  tube(shoulder,elbow,.103,'ff6339',n=10,r2=.071)
  tube((s*.247,.138,1.375),(s*.264,.139,1.342),.104,frost,.22,10,r2=.101)
  tube((s*.321,.138,1.227),elbow,.086,ink,n=9)
  profile([(s*.35,.144,1.116,.065,.064),(s*.35,.144,1.178,.083,.086),(s*.35,.144,1.22,.065,.063)],ink,n=9)
+ joint+=1
  tube(elbow,grip,.076,fibre,n=9,r2=.045)
  tube((s*.301,.339,1.016),(s*.295,.361,.998),.055,mint,.72,9)
+ joint+=1
  bevel(s*.284,.408,.963,.103,.119,.099,.022,ink,rx=-.55)
+ joint=0
  tube((s*.135,-.291,1.173),(s*.164,.109,1.512),.028,ink,n=6)
 # Delivery hard case, ribbed side latches, pale slash mark and taillight strip.
 bevel(0,-.204,1.366,.421,.235,.465,.038,ink,rx=-.54)

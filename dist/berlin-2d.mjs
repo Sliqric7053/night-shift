@@ -1,3 +1,4 @@
+import {exchange,scuffs} from './contact.mjs';
 import {drawForkSign} from './route-cues.mjs';
 // CPU-only projection. Keep the route and gate positions in metres even on
 // machines that cannot create a WebGL context. This module never fetches a GLB.
@@ -36,7 +37,8 @@ export function paintRace(c,s,record,mode,reduced){
  if(!w||!h)return;
  if(!sky||w!==skyW||h!==skyH)sky=sunset(w,h);
  c.drawImage(sky,0,0);
- const d=s.d,cam=frame(d-5.7,s.x*(w<h?.88:.67),2.52),here=frame(d),next=frame(d+13);
+ const rise=.4*Math.min(1,Math.max(0,(s.d-470)/31),Math.max(0,(553-s.d)/28));
+ const d=s.d,cam=frame(d-5.7,s.x*(w<h?.88:.67),2.52+rise),here=frame(d),next=frame(d+13);
  const yaw=here.yaw*.7+next.yaw*.3,cs=Math.cos(yaw),sn=Math.sin(yaw);
  const focal=Math.min(h*.89,w*1.13)*(s.boostLeft>0&&!reduced?.932:1);
  const horizon=h*.449+focal*here.grade;
@@ -97,6 +99,22 @@ export function paintRace(c,s,record,mode,reduced){
     path('#ffe5a0',l[2]*.066,light,project(side*4.04,5,front))
    }
   }
+  if(front>=496&&front<548&&front>d-3){
+   for(const left of [true,false]){
+    const a=left?exchange(front):2.65,b=left?exchange(back):2.65;
+    if(left&&a>2.36)continue;
+    const tone=left?amber:mint;
+    poly(left?'#3c2c2d':'#113440',project(a-.84,0,front),project(a+.84,0,front),project(b+.84,0,back),project(b-.84,0,back));
+    for(const side of [-1,1])path(tone,n[2]*.072,project(a+.84*side,0,front),project(b+.84*side,0,back));
+    path(tone,n[2]*.155,project(a-.65,0,front),project((b+a)*.5,0,front+.59),project(a+.65,0,front))
+   }
+   if(front<520){
+    const a=Math.min(.95,(front-496)*.054),b=Math.min(.95,(back-496)*.054);
+    poly('#531b33',project(-a,0,front),project(a,0,front),project(b,0,back),project(-b,0,back));
+    for(const side of [-1,1])path('#ff695e',n[2]*.09,project(side*a,0,front),project(side*b,0,back));
+    path('#da4846',n[2]*.2,project(-a,0,front),project(0,0,front+1.37),project(a,0,front))
+   }
+  }
   if(canopy(front)&&front%8===0){
    const deck=[[-4.5,0],[-4.5,3.54],[-3.4,4.96],[3.4,4.96],[4.5,3.54],[4.5,0]].map(([x,y])=>project(x,y,front));
    path('#212340',n[2]*.32,...deck);path('#c383ff',n[2]*.058,...deck.slice(1,5))
@@ -116,9 +134,17 @@ export function paintRace(c,s,record,mode,reduced){
     if(t>d-3.1)path(color,S*.108,project(x-.81,0,t-.47),project(x,0,t),project(x+.81,0,t-.47))
    }
   }else if(o.type==='hazard'){
+   const pinch=o.d===race.BEND.barrier;
+   if(pinch&&d<519.36){
+    const [x,y,r]=project(0,1.42,o.d);
+    c.fillStyle='#311027';c.fillRect(x-.613*r,y-.613*r,1.226*r,1.226*r);
+    c.lineWidth=.094*r;c.strokeStyle='#ff3b55';c.strokeRect(x-.548*r,y-.548*r,1.096*r,1.096*r);
+    for(const side of [-1,1])path('#fff2bf',.155*r,[x+side*.34*r,y-.34*r],[x-side*.34*r,y+.34*r])
+   }
+   c.save();c.translate(X,0);c.scale(pinch?.84:1,1);c.translate(-X,0);
    c.fillStyle='#8c213d';c.fillRect(X-.86*S,Y-.84*S,1.72*S,.84*S);
    for(let j=-2;j<=2;j++)path('#ffcd8b',.135*S,[X+(.29*j-.1)*S,Y-.187*S],[X+(.29*j+.08)*S,Y-.661*S]);
-   path('#ff4a62',.087*S,[X-.86*S,Y-.79*S],[X+.86*S,Y-.79*S])
+   path('#ff4a62',.087*S,[X-.86*S,Y-.79*S],[X+.86*S,Y-.79*S]);c.restore()
   }else if(o.type==='finish'){
    path(mint,.17*S,[X-4*S,Y],[X-4*S,Y-4*S],[X+4*S,Y-4*S],[X+4*S,Y]);
    for(let i=0;i<16;i++){c.fillStyle=i%2?'#ffffff':dark;c.fillRect(X+(-4+i*.5)*S,Y-4.1*S,.5*S,.41*S)}
@@ -145,17 +171,25 @@ export function paintRace(c,s,record,mode,reduced){
   c.save();c.lineCap='round';c.translate(X,Y);c.scale(S*1.1,S*1.1);
   c.globalAlpha=ghost?.29:1;
   c.fillStyle='#061127aa';c.beginPath();c.ellipse(0,0,.51,.092,0,0,Math.PI*2);c.fill();
-  c.rotate(ghost?0:(s.bank??s.vx*.052)+(next.yaw-here.yaw)*.54);
+  const r=ghost?null:s.rider;
+  const curve=(next.yaw-here.yaw)*.54;
+  const roll=ghost?0:s.bank+curve,counter=r?r.lean-s.bank-.68*curve:0;
+  const down=r?.compression??0,kick=(r?.kick??0)*(reduced?.4:1),pitch=(r?.pitch??0)*(reduced?.5:1);
+  c.rotate(roll);
   c.lineWidth=.103;c.strokeStyle='#081321';c.beginPath();c.ellipse(0,-.394,.076,.386,0,0,Math.PI*2);c.stroke();
   c.lineWidth=.014;c.strokeStyle=mint;c.stroke();
   for(let sign of [-1,1]){
    const pedal=.489+sign*.17*Math.sin(distance*.353);
    path(ghost?mint:'#eb6644',.07,[0,-.42],[sign*.149,-.93],[0,-1.19]);
-   path(ghost?mint:'#192337',.142,[sign*.104,-1.128],[sign*.207,-(.81+pedal*.12)],[sign*.17,-pedal]);
+   const knee=.207+.071*(r?.brace??0);
+   path(ghost?mint:'#192337',.142,[kick+sign*.104,-1.128+down],[kick*.5+sign*knee,-(.81+pedal*.12)+down*.4],[sign*.17,-pedal]);
    path('#dae8e6',.062,[sign*.122,-pedal],[sign*.207,-pedal]);
-   path('#152439',.115,[sign*.207,-1.43],[sign*.375,-1.17],[sign*.261,-1]);
-   path(ghost?mint:'#fc6339',.139,[sign*.211,-1.459],[sign*.338,-1.244])
+   const elbow=sign*(.375+.061*(r?.brace??0))+kick*.5+.18*counter;
+   const shoulder=[sign*.207+kick+.39*counter,-1.43+down+pitch*.21];
+   path('#152439',.115,shoulder,[elbow,-1.17+down*.5],[sign*.261,-1]);
+   path(ghost?mint:'#fc6339',.139,shoulder,[elbow,-1.244+down*.54])
   }
+  c.translate(kick,-1.064+down);c.rotate(counter);c.scale(1,1-pitch*.45);c.translate(0,1.064);
   disc(0,-1.628,.194,'#102137');disc(0,-1.674,.179,'#f2f1e8');
   path(mint,.046,[-.139,-1.611],[.139,-1.611]);
   poly(dark,[-.25,-1.501],[.25,-1.501],[.218,-.956],[-.218,-.956]);
@@ -165,6 +199,9 @@ export function paintRace(c,s,record,mode,reduced){
  }
  const ghost=record&&mode==='running'?ghostAt(record,s.elapsed):null;
  if(ghost&&ghost.d>d-1.5&&ghost.d<d+77&&Math.hypot(ghost.d-d,ghost.x-s.x)>.58)bike(ghost.x,ghost.d,true);
- bike(s.x,d,false)
+ bike(s.x,d,false);
+ scuffs(s,reduced,(x,y,a,X,Y,b,t,i)=>{
+  const p=project(x,y,a),q=project(X,Y,b);path(i===0?'#ff6c1d':'#fff4c4',Math.max(1,t*p[2]),p,q)
+ })
 }
 

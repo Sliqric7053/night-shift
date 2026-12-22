@@ -106,7 +106,12 @@
       <div class="metric combo"><small>Combo</small><strong><span id="combo">0</span>×</strong></div>
     </div>
     <div class="route-progress">
-      <div class="route-label"><span>Signal District</span><span id="distance">0 / 960 M</span></div>
+      <div class="route-label">
+        <span class="district-name">Signal District</span>
+        <span id="gate-gap" hidden aria-hidden="true"><span class="gap-gate"></span><strong></strong><span class="gap-side"></span></span>
+        <span id="distance">0 / 960 M</span>
+      </div>
+      <span id="gate-summary" class="sr-only" role="status" aria-atomic="true"></span>
       <div class="bar" aria-hidden="true"><span id="progress"></span></div>
       <div class="gate-dots" id="gate-dots" aria-hidden="true"></div>
     </div>

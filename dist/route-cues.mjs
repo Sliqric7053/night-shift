@@ -1,5 +1,5 @@
 // Round 1b. Presentation only. Race state, timing, controls and saved records are read-only.
-import { GATES, validRecord } from './race-core.mjs';
+import { GATES, BEND, CLEARANCE, validRecord } from './race-core.mjs';
 
 const forks = GATES.filter(g => g.express);
 export const LEAD = 20, EXIT = 34;
@@ -41,9 +41,9 @@ export function routeSignal(s, ghost) {
   for (let i=0; i<forks.length; i++) {
     const gate = forks[i];
     if (s.gateIndex === gate.id) {
-      const expressLeft = gate.lane === 0;
-      return { phase:'offer', gateId:gate.id, expressLeft,
-        text:expressLeft ? 'Left express, boost and cross. Right direct, hold lane.' :
+      const expressLeft = gate.lane === 0, holdLeft=gate.d===BEND.gate;
+      return { phase:'offer', gateId:gate.id, expressLeft, holdLeft,
+        text:holdLeft ? 'Left express, hold left past the block, then cross right. Right direct, hold lane.' : expressLeft ? 'Left express, boost and cross. Right direct, hold lane.' :
                            'Left direct, hold lane. Right express, boost and cross.' };
     }
     if (s.gateIndex <= gate.id || s.d > gate.d+EXIT+62) continue;
@@ -54,22 +54,24 @@ export function routeSignal(s, ghost) {
     const split = splitAt(s.samples, gate);
     if (!split) {
       const bump = s.feedbackLeft > 0 && s.feedback.startsWith('BUMP');
-      const detail = bump ? 'BUMP · SPEED LOST' : choice === 'express' ? 'TURBO · EXIT '+line :
-        choice === 'direct' ? 'HOLD '+line : 'KEEP RIDING';
+      const beforeBlock = gate.d===BEND.gate && !s.bend?.pass && s.d<BEND.barrier;
+      const hold = s.x>=CLEARANCE ? 'HOLD RIGHT' : 'HOLD LEFT · THEN RIGHT';
+      const detail = bump ? 'BUMP · SPEED LOST' : choice === 'express' ?
+        (beforeBlock ? hold : 'TURBO · EXIT '+line) : choice === 'direct' ? 'HOLD '+line : 'KEEP RIDING';
       return {phase:'choice', gateId:gate.id, choice, title:name, detail, bump,
         text:name+' · '+detail};
     }
     if (s.elapsed-split.end > 1.3) continue;
     const comparison = ghostSplit(ghost, gate);
     const delta = comparison ? split.seconds - comparison.seconds : null;
-    const clock = span+' m IN '+split.seconds.toFixed(2)+' s';
+    const clock = 'LAST '+span+' m IN '+split.seconds.toFixed(2)+' s';
     let title = name, detail = clock;
     if (delta != null) {
-      title += ' · '+clock+'  /  GHOST '+comparison.seconds.toFixed(2)+' s';
+      title = clock+'  /  GHOST '+comparison.seconds.toFixed(2)+' s';
       detail = Math.abs(delta)<.03 ? 'WITHIN 0.03 s OF GHOST' :
         Math.abs(delta).toFixed(2)+' s '+(delta<0 ? 'FASTER' : 'SLOWER')+' THAN GHOST';
     }
-    return {phase:'result', gateId:gate.id, choice, title, detail, text:title+' · '+detail,
+    return {phase:'result', gateId:gate.id, choice, title, detail, text:(delta!=null ? name+' · ' : '')+title+' · '+detail,
       seconds:split.seconds, ghostSeconds:comparison?.seconds ?? null, delta};
   }
   return null;
@@ -155,7 +157,7 @@ export function drawBoard(c, signal) {
       c.fillText(express?'EXPRESS':'DIRECT',x+49,17,104);
       c.fillStyle=express?orange:cyan;
       c.font='bold 12px "Liberation Sans", Arial, sans-serif';
-      c.fillText(express?'BOOST + CROSS':'HOLD LANE',x+49,36,103);
+      c.fillText(express?(signal.holdLeft?'HOLD LEFT':'BOOST + CROSS'):'HOLD LANE',x+49,36,103);
     }
   } else {
     tile(c,0,W);
@@ -216,6 +218,46 @@ export function createRouteSigns(THREE) {
   return {add};
 }
 
+// Cumulative time at an actual gate. Timing uses the same sampled crossing
+// on both runs, even for missed gates. The 54 m route board stays independent.
+export function gateGap(rows, ghost, index) {
+  const gate=GATES[index];
+  if (!gate || !ghost || typeof ghost!=='object' || !Array.isArray(rows)) return null;
+  if (!readable.has(ghost)) readable.set(ghost,validRecord(ghost));
+  if (!readable.get(ghost)) return null;
+  const rider=timeAt(rows,gate.d), best=timeAt(ghost.samples,gate.d);
+  if (rider==null || best==null) return null;
+  const hundredths=Math.round(Math.abs(rider-best)*100);
+  const side=!hundredths?'Even':rider<best?'Ahead':'Behind';
+  const sign=!hundredths?'':rider<best?'−':'+';
+  const seconds=(hundredths/100).toFixed(2);
+  return {number:index+1,side,seconds,value:sign+seconds+' s'};
+}
+
+function createGapReadout() {
+  const box=document.getElementById('gate-gap');
+  const summary=document.getElementById('gate-summary');
+  const number=box.querySelector('.gap-gate'), time=box.querySelector('strong');
+  const side=box.querySelector('.gap-side');
+  let next=0;
+  return (state,ghost)=>{
+    if (state.phase!=='running' || !ghost) {
+      if (next) {next=0;box.hidden=true;summary.textContent=''}
+      return;
+    }
+    if (next>=GATES.length || state.samples.at(-1)?.[1]<GATES[next].d) return;
+    const gap=gateGap(state.samples,ghost,next++);
+    box.hidden=!gap;
+    if (!gap) {summary.textContent='';return}
+    number.textContent='At gate '+gap.number;
+    time.textContent=gap.value;
+    box.dataset.side=side.textContent=gap.side;
+    const detail=gap.side==='Even'?'even with your ghost':
+      gap.seconds+' seconds '+(gap.side==='Ahead'?'ahead of':'behind')+' your ghost';
+    summary.textContent='At gate '+gap.number+', '+detail+'.';
+  };
+}
+
 // The same single panel is attached to the guide in both renderers. An active
 // run can switch from WebGL to compatibility mode without leaving a stale sign.
 export function createRouteHud(guide) {
@@ -227,8 +269,10 @@ export function createRouteHud(guide) {
   announcement.className='sr-only route-announcement';
   announcement.setAttribute('role','status');
   guide.append(board,announcement);
+  const updateGap=createGapReadout();
   let lastText='';
   return function updateRouteHud(state,ghost){
+    updateGap(state,ghost);
     const signal=routeSignal(state,ghost);
     const message=signal?.text||'';
     if (message===lastText) return;

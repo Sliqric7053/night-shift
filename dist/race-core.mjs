@@ -6,7 +6,9 @@ export const SPLITS = [320, 640, LENGTH];
 const STEP = 1 / HZ;
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const round = value => Math.round(value * 1000) / 1000;
-const CLEARANCE = .95;
+export const CLEARANCE = .95;
+// Same timing lines as the 54 m fork board. No new scoring or ghost fields.
+export const BEND = Object.freeze({ cue:460, entry:476, gate:496, barrier:520, exit:530 });
 const LATE = 3;
 const laneNames = ['LEFT', 'CENTER', 'RIGHT'];
 
@@ -41,6 +43,9 @@ export function newRun() {
     missed: 0, collisions: 0, express: 0, safe: 0, choices: [],
     gateIndex: 0, hazardIndex: 0, feedback: '', feedbackLeft: 0,
     samples: [], splits: [],
+    rider: { lean:0, brace:0, compression:0, pitch:0, impact:0, kick:0,
+      leanRate:0, verticalSpeed:0, kickSpeed:0 },
+    lastPass: null, bend: { start:null, pass:null, end:null, seconds:null },
   };
 }
 
@@ -91,7 +96,11 @@ export function gateCue(s) {
   } else if (dodge) {
     label = laneNames[hazard.lane] + ' BLOCKED';
     guideGap = hazard.d - s.d;
-    if (lane === hazard.lane) guideLane = s.x < LANES[hazard.lane] ? 0 : 2;
+    if (hazard.d === BEND.barrier) {
+      // Aim for the nearer open side after accounting for current drift.
+      const coast = Math.min(.12, guideGap / s.speed);
+      guideLane = s.x + s.vx*coast < 0 ? 0 : 2;
+    } else if (lane === hazard.lane) guideLane = s.x < LANES[hazard.lane] ? 0 : 2;
     hint = gate.express && hazard.lane === 1 ? 'DODGE LEFT OR RIGHT' :
       'DODGE ' + (LANES[guideLane] < s.x ? 'LEFT' : 'RIGHT');
   } else if (gate.express) hint = gate.lane === 0 ? 'L EXPRESS · R DIRECT' : 'L DIRECT · R EXPRESS';
@@ -123,7 +132,7 @@ export function pulse(s) {
     s.express++;
     s.expressLeft = 3.1;
     s.expressSpeed = apex ? 45 : perfect ? 43 : 39;
-    show(s, 'EXPRESS · HOLD THEN CROSS');
+    show(s, gate.d === BEND.gate ? 'EXPRESS · HOLD LEFT' : 'EXPRESS · HOLD THEN CROSS');
   } else {
     if (safe) s.safe++;
     s.boostSpeed = safe ? (apex ? 36 : perfect ? 35 : 32) :
@@ -162,19 +171,80 @@ function advanceBike(s, steer, brake) {
   s.speed = clamp(s.speed + s.acceleration * STEP, 7, MAX_SPEED);
 }
 
+// A second sprung mass. Positive lean and kick point right. Compression is
+// downward travel of the hip in metres. Inputs and real contact impulses drive
+// the load, never the display frame or a canned d-to-pose animation. This
+// state is one-way so it cannot inject extra steering, speed or score.
+function loadRider(s, brake) {
+  const r = s.rider;
+  const h = nextHazard(s);
+  const entry = h?.d === BEND.barrier && s.d < h.d
+    ? clamp(1 - (h.d-s.d) / (s.speed * .92), 0, 1) : 0;
+  const braking = clamp(-s.acceleration / 28, 0, 1);
+  const force = Math.abs(s.bank) * (1 + s.speed / MAX_SPEED);
+  // Lower before the transfer, stay braced through a loaded turn, unwind on release.
+  const load = clamp(Math.max(force, .86*entry, brake ? .5 : 0) + .45*braking, 0, 1);
+  r.brace += (load-r.brace) * (load > r.brace ? 19 : 8) * STEP;
+  r.impact = Math.max(0, r.impact - 2.8*STEP);
+  const upright = s.bank * (.64 - .23*r.brace);
+  r.leanRate += ((upright-r.lean)*252 - r.leanRate*23) * STEP;
+  r.lean += r.leanRate * STEP;
+  r.verticalSpeed += ((.066*r.brace-r.compression)*490 - 23*r.verticalSpeed) * STEP;
+  r.compression = clamp(r.compression+r.verticalSpeed*STEP, -.035, .155);
+  r.kickSpeed -= (375*r.kick + 21*r.kickSpeed) * STEP;
+  r.kick += r.kickSpeed * STEP;
+  const pitch = .08*r.brace + .10*braking + .24*r.impact;
+  r.pitch += (pitch-r.pitch) * 19*STEP;
+}
+
 function checkBarrier(s, oldD, oldX, distance) {
   let h;
   while ((h = nextHazard(s)) && h.d <= s.d) {
     s.hazardIndex++;
     if (oldD >= h.d) continue;
-    // Test the crossing itself, not the end of the render frame.
-    const at = oldX + (s.x - oldX) * ((h.d - oldD) / distance);
-    const offset = Math.abs(at - LANES[h.lane]);
-    if (offset >= CLEARANCE) continue;
-    s.collisions++;
-    s.combo = s.boostLeft = s.expressLeft = s.acceleration = 0;
-    s.speed = Math.max(7, s.speed * (offset > .72 ? .7 : .47));
-    show(s, offset > .72 ? 'BUMP · CLIPPED EDGE' : 'BUMP · RECOVER', .75);
+    // Use the same swept crossing for the hit, its visible response and clearance.
+    const f = (h.d-oldD) / distance;
+    const x = oldX + (s.x-oldX)*f;
+    const side = Math.sign(x - LANES[h.lane]);
+    const offset = Math.abs(x - LANES[h.lane]);
+    const kind = offset >= CLEARANCE ? 'clear' : offset > .72 ? 'graze' : 'hit';
+    const before = s.speed;
+    if (kind !== 'clear') {
+      s.collisions++;
+      s.combo = s.boostLeft = s.expressLeft = s.acceleration = 0;
+      s.speed = Math.max(7, s.speed * (kind === 'graze' ? .7 : .47));
+      // An actual impulse, scaled by lost speed. Full contact pitches harder,
+      // glancing contact produces a larger lateral deflection. Tires stay planted.
+      const r = s.rider;
+      r.impact = clamp((before-s.speed) / 22, .18, 1);
+      r.verticalSpeed += 4.05*r.impact;
+      r.kickSpeed += side * (kind === 'graze' ? 4.9 : 1.9) * r.impact;
+      show(s, kind === 'graze' ? 'BUMP · CLIPPED EDGE' : 'BUMP · RECOVER', .75);
+    }
+    const pass = s.lastPass = Object.freeze({
+      d:h.d, t:(s.steps-1+f)*STEP, x, lane:h.lane, side,
+      clearance:offset-CLEARANCE, kind, before, after:s.speed, lost:before-s.speed,
+    });
+    if (h.d === BEND.barrier) {
+      s.bend.pass = pass;
+      const margin = pass.clearance < .01 ? '<1 CM' : pass.clearance.toFixed(2)+' M';
+      const loss = Math.round(pass.lost*3.6);
+      show(s, kind === 'clear' ? 'CLEAR · '+margin :
+        'BUMP · '+(kind === 'graze' ? 'GRAZE' : 'HIT')+' −'+loss+' KM/H', .9);
+    }
+  }
+}
+
+function timeBend(s, oldD, distance) {
+  // The two forks share one gate id. Warn before choosing either side, not
+  // only after the pulse when a full-speed rider has about half a second left.
+  if (oldD < BEND.cue && s.d >= BEND.cue)
+    show(s, 'AFTER GATE · STAY WIDE', 1.1);
+  if (oldD < BEND.entry && s.d >= BEND.entry)
+    s.bend.start = (s.steps+(BEND.entry-oldD)/distance)*STEP;
+  if (oldD < BEND.exit && s.d >= BEND.exit && s.bend.start !== null) {
+    s.bend.end = (s.steps+(BEND.exit-oldD)/distance)*STEP;
+    s.bend.seconds = s.bend.end-s.bend.start;
   }
 }
 
@@ -183,6 +253,7 @@ function step(s, steer, brake) {
   advanceBike(s, steer, brake);
   const distance = (s.speed + oldSpeed) * STEP * .5;
   s.d = Math.min(LENGTH, oldD + distance);
+  timeBend(s, oldD, distance);
   // Interpolate at the timing line, including the fractional final step.
   while (s.splits.length < SPLITS.length && s.d >= SPLITS[s.splits.length]) {
     const fraction = (SPLITS[s.splits.length] - oldD) / distance;
@@ -202,6 +273,7 @@ function step(s, steer, brake) {
     show(s, 'MISSED · KEEP RIDING', .65);
   }
   checkBarrier(s, oldD, oldX, distance);
+  loadRider(s, brake);
   if (s.d === LENGTH) {
     s.phase = 'finished';
     s.x = oldX + (s.x - oldX) * ((LENGTH - oldD) / distance);

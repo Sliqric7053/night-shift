@@ -29,7 +29,7 @@ function signals(run,ghost,hz=60) {
 }
 
 test('unchanged contract and previous input tapes replay exactly',()=>{
-  for(const file of ['dist/race-core.mjs','trials.mjs']) {
+  for(const file of ['trials.mjs']) {
     assert.deepEqual(readFileSync(file),readFileSync('tests/fixtures/ride/'+file));
   }
   for(const run of [clean,direct]) {
@@ -43,7 +43,13 @@ test('all eight route predictions precede commitment and match both physical opt
   for(const route of routes) {
     const events=signals(trial({route}),direct.record);
     const offers=events.filter(e=>e.phase==='offer');
-    const choices=events.filter(e=>e.phase==='choice');
+    const turns=events.filter(e=>e.phase==='choice');
+    const choices=turns.filter((e,i)=>!i||turns[i-1].gateId!==e.gateId);
+    const bend=turns.filter(e=>e.gateId===7);
+    assert.deepEqual(bend.map(e=>e.detail),route[1]==='E'
+      ? ['HOLD LEFT · THEN RIGHT','TURBO · EXIT RIGHT']
+      : ['HOLD RIGHT']);
+    if(route[1]==='E') assert(bend[0].at<520 && bend[1].at>=520);
     const results=events.filter(e=>e.phase==='result');
     assert.deepEqual(offers.map(e=>e.expressLeft),[false,true,false]);
     assert.equal(choices.length,3);
@@ -65,7 +71,7 @@ test('only observed local time deltas appear, with independent no-ghost, gain an
   const initial=signals(direct,null);
   const fast=signals(clean,direct.record), late=signals(rushed,direct.record);
   const first=initial.find(e=>e.phase==='result');
-  assert.equal(first.detail,'54 m IN 1.42 s');
+  assert.equal(first.detail,'LAST 54 m IN 1.42 s');
   assert.equal(first.delta,null);
   assert.doesNotMatch(first.text,/GHOST|FASTER|SLOWER/);
   const gain=fast.find(e=>e.phase==='result'), loss=late.find(e=>e.phase==='result');

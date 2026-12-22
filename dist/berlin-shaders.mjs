@@ -22,6 +22,9 @@ vec3 haze(vec3 c,float d,float bias){
 }
 `;
 export const formVert=/* glsl */`
+#ifdef COURIER_RIG
+uniform mat4 uArm[6];
+#endif
 varying vec3 vPaint;
 varying vec3 vWorld;
 varying vec3 vNormal;
@@ -30,6 +33,12 @@ varying float vDepth;
 void main(){
  vec4 p=vec4(position,1.);
  vec3 n=normal;
+ #ifdef COURIER_RIG
+   if(uv.y>.5){
+     mat4 arm=uArm[int(uv.y+.5)-1];
+     p=arm*p;n=mat3(arm)*n;
+   }
+ #endif
  #ifdef USE_INSTANCING
    p=instanceMatrix*p;
    mat3 m=mat3(instanceMatrix);
@@ -51,6 +60,7 @@ varying vec3 vNormal;
 varying float vGlow;
 varying float vDepth;
 uniform float uHero;
+uniform float uImpact;
 uniform float uAccent;
 uniform float uSignal;
 uniform float uLandmark;
@@ -77,6 +87,8 @@ void main(){
    base=c*(vec3(.43,.58,.82)+vec3(.64,.54,.42)*wrap)+rim*vec3(.13,.25,.3);
    base+=spec*vec3(.24,.27,.25)+thin*vec3(.1,.27,.38);
    base+=vec3(.34,.08,.04)*sun*(.35+c.r);
+   // Short reflected light on the player's silhouette after a measured impact.
+   base+=vec3(1.,.26,.075)*uImpact*(rim*1.85+.14);
  }
  base=mix(base,c*(.66+.48*vGlow),plane);
  if(uHero==0.&&c.r>.8&&c.g>.52&&c.b<.23)base+=vec3(.31,.16,.012);
@@ -89,7 +101,16 @@ void main(){
  if(uLandmark>.0)result=mix(result,uMist,.16);
  if(uGhost>.0){
    gl_FragColor=vec4(mix(vec3(.24,.8,.97),vec3(.77,.96,1.),rim),uGhost*(.075+.28*rim+.07*vGlow));
- }else gl_FragColor=vec4(result,1.);
+ }
+ #ifdef DISTANT_TOWER
+ else{
+  float coverage=1.-smoothstep(uFar-28.,uFar+8.,vDepth);
+  if(coverage<=.002)discard;
+  gl_FragColor=vec4(result,coverage);
+ }
+ #else
+ else gl_FragColor=vec4(result,1.);
+ #endif
 }`;
 export const surfaceVert=/* glsl */`
 varying vec2 vUV;
@@ -134,7 +155,8 @@ void main(){
  vec3 reflection=local*(wall+pool*(lightbar*.45+wide*.19));
  reflection+=vec3(.079,.24,.31)*wet*sq(.5+.5*cos(warped*6.4+sin(.059*d)))*.4;
  if(d>504.&&d<596.)reflection+=vec3(.186,.074,.25)*sq(.5+.5*cos(d*.785));
- base+=reflection*wet;
+ float vault=smoothstep(487.,499.,d)*(1.-smoothstep(536.,552.,d));
+ base+=reflection*wet*(1.-.69*vault);
  // Bike contact shadows, swept headlight and the warm tail reflector.
  float offset=warped-uX;
  float lampCast=sq(sat(1.-abs(offset)*.51))*smoothstep(.41,2.,fwd)*(1.-smoothstep(3.,13.,fwd));
@@ -148,7 +170,7 @@ void main(){
  float paint=stripe(side-1.325,.034)*(1.-smoothstep(1.45,1.57,mod(d,5.5)));
  float edgeMark=stripe(side-3.884,.054);
  float tick=stripe(side-3.695,.115)*(1.-smoothstep(.07,.17,mod(d,2.)));
- base=mix(base,vec3(.728,.8,.75),sat((paint*.66+edgeMark*.86+tick*.76)*(.85+.5*grainy)));
+ base=mix(base,vec3(.728,.8,.75),sat((paint*.66*(1.-vault)+edgeMark*.86+tick*.76)*(.85+.5*grainy)));
  // Raised edge and scored platform slabs.
  float walk=smoothstep(4.065,4.095,side);
  vec3 tiles=vec3(.185,.24,.309)+reflection*.39+pool*.051+grainy*.061;
@@ -170,6 +192,29 @@ void main(){
  float directArrow=(1.-smoothstep(.815,.971,safeX))*(1.-smoothstep(.094-aa,.094+aa,abs(mod(gap-safeX*.56,2.08)-.78)));
  float directPosts=1./(1.+sq((abs(warped-uDirect.x)-1.2)*5.));
  base+=vec3(.22,1.,.832)*uDirect.y*((directArrow*.81+directPosts*.61*wet)*span+stripe(gap,.183)*sat(8.-safeX*6.));
+ // At the split, the express ribbon stays left until after the striped
+ // barrier. Its crossover goes from 522 to 545 m; the direct ribbon holds.
+ if(vault>0.&&side<4.06){
+  float entry=smoothstep(495.5,497.,d);
+  float cross=smoothstep(522.,545.,d);
+  float guide=mix(-2.65,2.65,cross),a=abs(x-guide),b=abs(x-2.65);
+  float safe=min(a,b);
+  float start=entry*(1.-smoothstep(544.,551.,d));
+  vec3 arrow=mix(vec3(1.,.66,.13),vec3(.19,.96,.87),step(b,a));
+  float line=1.-smoothstep(.048,.104,abs(safe-.84));
+  float turn=sat(1.-abs(d-533.5)/11.5);
+  float waves=mod(d+(a<b?(x-guide)*turn*.44:0.)+safe*.72,4.8);
+  float mark=(1.-smoothstep(.21,.31,abs(waves-2.4)))*(1.-smoothstep(.50,.70,safe));
+  float shine=.23/(1.+sq((safe-.84)*5.));
+  base=mix(base,base*.27+arrow*.08,start*(1.-smoothstep(.78,.96,safe)));
+  base+=start*arrow*(.69*line+mark*.94+shine);
+  float radius=.95*smoothstep(497.,513.,d);
+  float stop=(1.-smoothstep(520.,521.2,d))*entry;
+  float blocked=1.-smoothstep(radius-.06,radius+.06,side);
+  float slash=1.-smoothstep(.21,.39,abs(mod(d-side*1.04,2.25)-1.125));
+  base=mix(base,mix(vec3(.14,.045,.115),vec3(.69,.165,.18),slash),stop*blocked);
+  base+=stop*vec3(.96,.37,.32)*(1.-smoothstep(.034,.081,abs(side-radius)));
+ }
  float warn=sat(1.-abs(uCrash.y-d-1.3)*.214)*sat(1.-abs(warped-uCrash.x)*.674);
  base+=vec3(.85,.028,.045)*warn*wet;
  gl_FragColor=vec4(haze(base,vDepth,1.),1.);
@@ -214,6 +259,21 @@ uniform sampler2D uSigns;
 varying vec2 vUV;
 varying float vDepth;
 void main(){
+ // Fold the marker out of the sightline as the leading wheel reaches it.
+ if(vUV.y<.0625){
+  if(uD>519.36)discard;
+  // Analytic X in the unused bottom atlas row avoids minification of the
+  // short side of a 512 x 64 lettering cell on a square road marker.
+  vec2 p=abs(vUV*vec2(2.,32.)-1.);
+  float border=max(p.x,p.y);
+  float line=abs(p.x-p.y);
+  float aa=clamp(fwidth(line),.02,.17);
+  float crossInk=(1.-smoothstep(.17-aa,.17+aa,line))*(1.-smoothstep(.57,.73,border));
+  vec3 plate=mix(vec3(.16,.025,.114),vec3(1.,.157,.21),step(.78,border)*(1.-step(.954,border)));
+  vec3 ink=mix(plate,vec3(1.,.97,.86),crossInk);
+  gl_FragColor=vec4(haze(ink,vDepth,.82),1.);
+  return;
+ }
  vec4 texel=texture2D(uSigns,vUV);
  vec3 c=texel.rgb*(.98+.024*cos(vUV.y*1650.));
  gl_FragColor=vec4(haze(c,vDepth,1.),1.);

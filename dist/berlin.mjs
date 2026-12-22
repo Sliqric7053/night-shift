@@ -1,3 +1,4 @@
+import {scuffs} from './contact.mjs';
 import * as T from 'three';
 import {createRouteSigns} from './route-cues.mjs';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -111,6 +112,11 @@ function decorate(scene,library,uniforms,material,gateMat,expressMat,hazardMat,b
  }
  function sign(d,x,h,w,t,row,yaw=0){plates.push({d,m:placement(d,x,h,yaw,w,t,1,false),row})}
  function glow(d,x,h,w,t,r,g,b){glints.push({d,x,h,w,t,r,g,b})}
+ // Blend only distant tower silhouettes. The high-rises keep a longer
+ // draw window so a batch boundary cannot replace the sky in one frame.
+ const towers=material.clone();
+ towers.uniforms=material.uniforms;towers.transparent=true;
+ towers.defines={DISTANT_TOWER:1};
  const trainStops=[24,186,489,701,882],rand=rng(2207);
  for(let d=-12,i=-1;d<LENGTH+178;d+=12,i++){
   const area=zone(d);
@@ -127,7 +133,7 @@ function decorate(scene,library,uniforms,material,gateMat,expressMat,hazardMat,b
     else if(index%2===0)sign(d,setback-side*(key==='Werk'?1.42:.94),2.95*height,6.81,.68,[2,3,7,5,4,13][(Math.floor(index/2)+area)%6],-side*rad/2);
    }
    if((!budget||i%2===0)&&i%3!==1&&!bridge(d)&&!(side<0&&d>36&&d<84)){
-    add('Tower',d,placement(d,side*(16.5+rand()*13),-1,turn,1,.61+rand()*.93,1,false))
+    add('Tower',d,placement(d,side*(16.5+rand()*13),-1,turn,1,.61+rand()*.93,1,false),towers)
    }
   }
  }
@@ -168,14 +174,16 @@ function decorate(scene,library,uniforms,material,gateMat,expressMat,hazardMat,b
  }
  for(const h of HAZARDS){
   const x=LANES[h.lane];
-  add('Hazard',h.d,placement(h.d,x),hazardMat);
+  const pinch=h.d===race.BEND.barrier;
+  add('Hazard',h.d,placement(h.d,x,0,0,pinch?.84:1,1,1),hazardMat);
+  if(pinch)sign(h.d-.27,0,1.42,1.23,1.23,15);
   glow(h.d-.5,x,.839,1.53,1.01,1,.012,.08)
  }
  add('Finish',LENGTH,placement(LENGTH,0));sign(LENGTH-.36,0,3.42,4.49,.62,11);
  const draws=[];
  for(const [name,b] of batches){
   const mesh=new T.InstancedMesh(library[b.mesh],b.mat,b.items.length);
-  mesh.name=name;mesh.frustumCulled=false;scene.add(mesh);
+  mesh.name=name;mesh.frustumCulled=false;if(name==='Tower')mesh.renderOrder=-3;scene.add(mesh);
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);draws.push({mesh,items:b.items})
  }
 
@@ -226,8 +234,8 @@ function decorate(scene,library,uniforms,material,gateMat,expressMat,hazardMat,b
    previous=section;
    const start=section-19,end=section+far+12;
    for(const {mesh,items} of draws){
-    let n=0;
-    for(const entry of items)if(entry.d>=start&&entry.d<end)mesh.setMatrixAt(n++,entry.transform);
+    let n=0;const limit=end+(mesh.name==='Tower'?54:0);
+    for(const entry of items)if(entry.d>=start&&entry.d<limit)mesh.setMatrixAt(n++,entry.transform);
     mesh.count=n;mesh.visible=n>0;mesh.instanceMatrix.needsUpdate=true
    }
    for(const sign of badges)sign.group.visible=sign.d>=start&&sign.d<end;
@@ -243,38 +251,86 @@ function decorate(scene,library,uniforms,material,gateMat,expressMat,hazardMat,b
  }
 }
 
+// Six rigid regions of the existing Pilot mesh (Surface V) share one draw.
+// Solve elbows in torso space, pinning both gloves to the bike's handles.
+function arms(pilot,material){
+ const joints=Array.from({length:6},()=>new T.Matrix4());
+ material.defines={...material.defines,COURIER_RIG:1};
+ material.uniforms.uArm=unit(joints);
+ const inverse=new T.Matrix4(),q=new T.Quaternion();
+ const aim=new V(),elbow=new V(),grip=new V(),axis=new V(),bend=new V();
+ const sides=[-1,1].map((side,i)=>{
+  const a=new V(side*.218,1.432,-.136),b=new V(side*.35,1.174,-.144),c=new V(side*.285,.96,-.411);
+  const up=b.clone().sub(a),lo=c.clone().sub(b);
+  return {a,b,c,side,index:3*i,l:up.length(),r:lo.length(),upper:up.normalize(),lower:lo.normalize()}
+ });
+ function rotate(m,from,to,base,dir){
+  q.setFromUnitVectors(base,dir.normalize());
+  m.makeRotationFromQuaternion(q);
+  m.setPosition(aim.copy(from).applyQuaternion(q).negate().add(to))
+ }
+ return function(){
+  pilot.updateMatrix();inverse.copy(pilot.matrix).invert();
+  for(const {a,b,c,side,index,l,r,upper,lower} of sides){
+   grip.copy(c).applyMatrix4(inverse);
+   axis.subVectors(grip,a);
+   const length=axis.length();axis.normalize();
+   const along=(l*l-r*r+length*length)/(2*length);
+   const reach=Math.sqrt(Math.max(0,l*l-along*along));
+   bend.set(side*.72,-.62,1).addScaledVector(axis,-axis.dot(bend)).normalize();
+   elbow.copy(a).addScaledVector(axis,along).addScaledVector(bend,reach);
+   rotate(joints[index],a,a,upper,bend.subVectors(elbow,a));
+   rotate(joints[index+1],b,elbow,lower,bend.subVectors(grip,elbow));
+   joints[index+2].copy(inverse)
+  }
+ }
+}
+
 function courier(scene,asset,material){
  const root=new T.Group(),swing=new T.Group(),parts={};
  scene.add(root);root.add(swing);swing.add(asset);
  asset.traverse(m=>{if(m.isMesh){m.material=material;parts[m.name]=m}});
+ const pilot=parts.Pilot,solveArms=arms(pilot,material);
  const links=['L','R'].map((key,i)=>{
   const top=parts['Upper'+key],leg=parts['Lower'+key],shoe=parts['Shoe'+key],pedal=parts['Crank'+key];
   const a=leg.position.clone().sub(top.position),b=shoe.position.clone().sub(leg.position);
-  return {top,leg,shoe,pedal,len1:a.length(),len2:b.length(),base1:a.normalize(),base2:b.normalize(),phase:i*rad}
+  return {top,leg,shoe,pedal,rest:top.position.clone(),len1:a.length(),len2:b.length(),base1:a.normalize(),base2:b.normalize(),phase:i*rad}
  });
  const ankle=new V(),diff=new V(),knee=new V(),axis=new V(),p={};
- // Plane-constrained two-link IK. Rotate the two authored segments to the crank.
- function pose(d,x,lean,yaw){
-  frame(d,x,.012,p);root.position.set(p.x,p.y,p.z);
+ const pivot=new V(0,1.064,.188),pelvis=new V();
+ function pose(d,x,lean,yaw,rider,corner=0,reduced=false){
+  // The swing pivots on the road. For the toroidal tyre, a tiny correction
+  // keeps the tread touching the road as its axle banks.
+  frame(d,x,.002+.04*(1-Math.cos(lean)),p);root.position.set(p.x,p.y,p.z);
   root.rotation.set(Math.atan(p.grade),-p.yaw,0,'YXZ');
   swing.rotation.set(0,yaw,lean,'YXZ');
   parts.BackWheel.rotation.x=parts.FrontWheel.rotation.x=-d/.383;
   const phase=-1.42-d*.353;
-  const counter=-lean*.31;
-  // Counter-lean the shoulders around the hip instead of tipping the whole rider.
-  parts.Pilot.rotation.z=counter;
-  parts.Pilot.position.x=1.13*Math.sin(counter)+.012*Math.sin(phase);
-  parts.Pilot.position.y=1.13*(1-Math.cos(counter))+.009*Math.sin(phase*2);
-  parts.Pilot.rotation.x=.014*Math.cos(phase*2);
-  for(const {top,leg,shoe,pedal,len1,len2,base1,base2,phase:offset} of links){
+  const load=rider?.brace??0,compression=rider?.compression??0;
+  const pitch=(rider?.pitch??0)*(reduced?.5:1);
+  const kick=(rider?.kick??0)*(reduced?.4:1);
+  const counter=rider?-rider.lean-lean-corner*.22:-lean*.31;
+  // Rider roll is absolute in the core. Subtract the parent's bike roll once.
+  // The rider's weight moves forward off the saddle under compression.
+  pelvis.copy(pivot);
+  pelvis.x+=kick+.011*Math.sin(phase)*(1-load);
+  pelvis.y+=.008*Math.sin(phase*2)*(1-load)-compression;
+  pelvis.z-=.056*load+.47*compression;
+  pilot.rotation.set(-pitch+.012*Math.cos(phase*2)*(1-load),0,counter,'ZXY');
+  pilot.position.copy(pivot).applyQuaternion(pilot.quaternion).negate().add(pelvis);
+  solveArms();
+  // Position the hip sockets before solving the knees against the crank.
+  for(const {top,leg,shoe,pedal,rest,len1,len2,base1,base2,phase:offset} of links){
+   top.position.copy(rest).sub(pivot).add(pelvis);
    const a=phase+offset;
    pedal.rotation.x=a;
-   ankle.set(top.position.x,.43-.184*Math.cos(a),.055-.184*Math.sin(a));
+   ankle.set(rest.x,.43-.184*Math.cos(a),.055-.184*Math.sin(a));
    diff.subVectors(ankle,top.position);
    const length=diff.length();
    const along=(len1*len1-len2*len2+length*length)/(2*length);
    const lift=Math.sqrt(Math.max(0,len1*len1-along*along));
-   knee.set(0,-diff.z,diff.y).multiplyScalar(lift/length).addScaledVector(diff,along/length);
+   knee.set(Math.sign(rest.x)*length*load*.24,-diff.z,diff.y);
+   knee.addScaledVector(diff,-knee.dot(diff)/(length*length)).normalize().multiplyScalar(lift).addScaledVector(diff,along/length);
    top.quaternion.setFromUnitVectors(base1,axis.copy(knee).normalize());
    leg.position.copy(top.position).add(knee);
    leg.quaternion.setFromUnitVectors(base2,diff.sub(knee).normalize());
@@ -282,6 +338,30 @@ function courier(scene,asset,material){
   }
  }
  return {root,pose}
+}
+
+function contactTrail(scene){
+ const geo=new T.BufferGeometry(),positions=new Float32Array(26*9),colors=new Float32Array(26*9);
+ const points=new T.BufferAttribute(positions,3).setUsage(T.DynamicDrawUsage);
+ const tints=new T.BufferAttribute(colors,3).setUsage(T.DynamicDrawUsage);
+ geo.setAttribute('position',points);geo.setAttribute('color',tints);
+ const effect=drawSurface('Tread scuff',geo,new T.MeshBasicMaterial({
+  vertexColors:true,side:T.DoubleSide,toneMapped:false,depthWrite:false
+ }),scene);
+ const a={},b={};let j=0;
+ function add(x,y,d,X,Y,D,w,hue){
+  frame(d,x,y,a);frame(D,X,Y,b);
+  // Use the projected direction to keep each hot edge visibly thick.
+  const dx=b.x-a.x,dy=b.y-a.y;
+  const scale=w/(Math.hypot(dx,dy)||1),nx=-dy*scale,ny=dx*scale;
+  positions.set([a.x-nx,a.y-ny,a.z,a.x+nx,a.y+ny,a.z,b.x,b.y,b.z],j);
+  colors.set([1,.97,.68,1,.74,.27,1,hue===0?.15:.61,.02],j);j+=9;
+ }
+ return (s,reduced)=>{
+  j=0;scuffs(s,reduced,add);
+  effect.visible=j>0;
+  if(j){geo.setDrawRange(0,j/3);points.needsUpdate=tints.needsUpdate=true}
+ }
 }
 
 export async function makeView(canvas,gl,budget,reduced,signal,stage){
@@ -294,7 +374,7 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
  };
  const camera=new T.PerspectiveCamera(60,1,.075,285);
  const scene=new T.Scene(),loader=new GLTFLoader(),uniforms={
-  uD:unit(0),uX:unit(0),uBoost:unit(0),uFar:unit(budget?105:147),uTime:unit(0),
+  uImpact:unit(0),uD:unit(0),uX:unit(0),uBoost:unit(0),uFar:unit(budget?105:147),uTime:unit(0),
   uGate:unit(new T.Vector4()),uDirect:unit(new T.Vector2()),uCrash:unit(new T.Vector2()),uMist:unit(new V(.236,.312,.466)),
   uSigns:unit(null),uSky:unit(null),uNoise:unit(null)
  };
@@ -326,6 +406,7 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
   }),scene).renderOrder=-1;
   const asphalt=road(scene,uniforms,budget);
   const city=decorate(scene,library,uniforms,shell(),shell(0,0,1),shell(0,1,1),shell(0,0,1),budget);
+  const chips=contactTrail(scene);
   const player=courier(scene,bike,shell(1));
   const ghostMaterial=shell(1,0,0,0,.65);
   const ghost=courier(scene,bike.clone(true),ghostMaterial);
@@ -333,13 +414,20 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
   scene.add(spire);spire.traverse(o=>{if(o.isMesh)o.material=shell(0,0,0,1)});
   const look=new V(),camLoc={},target={},a={},b={};
   let cameraX=0,fov=59,lastD=-10,lean=0,ratio=1,scale=1,checks=0,spent=0;
-  function size(){
+  // Resizing discards the WebGL buffer. Queue requests until the next draw.
+  let pendingMs=0,resizePending=true;
+  function sample(ms){pendingMs=ms}
+  function size(){resizePending=true}
+  function resizeBuffer(){
    const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
+   resizePending=false;
    ratio=Math.min(devicePixelRatio||1,budget?1.12:1.55,Math.sqrt((budget?740000:2120000)/(w*h)))*scale;
    renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);camera.aspect=w/h;
    camera.updateProjectionMatrix()
   }
   function update(s,mode,dt,record){
+   if(pendingMs){adapt(pendingMs);pendingMs=0}
+   if(resizePending)resizeBuffer();
    const d=s.d,x=s.x,menu=mode==='menu',narrow=camera.aspect<.86;
    const boosted=s.boostLeft>0||s.expressLeft>0;
    if(d<lastD||menu||mode==='countdown'){cameraX=x;lean=0}
@@ -356,7 +444,9 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
    frame(d,0,0,a);frame(d+13,0,0,b);
    const corner=b.yaw-a.yaw;
    lean+=(-clamp((s.bank??s.vx*.052)+corner*.69,-.43,.43)-lean)*(1-Math.exp(-dt*12));
-   player.pose(d,x,lean,-Math.atan2(s.vx,Math.max(24,s.speed))*.8);
+   player.pose(d,x,lean,-Math.atan2(s.vx,Math.max(24,s.speed))*.8,s.rider,corner,reduced);
+   chips(s,reduced);
+   uniforms.uImpact.value=reduced?0:s.rider?.impact??0;
    const prior=record&&mode==='running'?ghostAt(record,s.elapsed):null;
    const separation=prior?Math.hypot(prior.d-d,prior.x-x):0;
    ghost.root.visible=!!(prior&&prior.d>d-1.6&&prior.d<d+74&&separation>.55);
@@ -374,7 +464,8 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
     const follow=narrow?.91:.64;
     cameraX+=(x*follow-cameraX)*(1-Math.exp(-dt*(narrow?13:7.7)));
     const distance=narrow?6.28:5.09;
-    frame(d-distance,cameraX,narrow?2.45:2.34,camLoc);
+    const rise=.52*T.MathUtils.smoothstep(d,470,501)*(1-T.MathUtils.smoothstep(d,525,553));
+    frame(d-distance,cameraX,(narrow?2.45:2.34)+rise,camLoc);
     frame(d+(narrow?9:12),cameraX*.65,1.32,target);
     const desired=(narrow?66:58)+(reduced?0:speed*6+(boosted?2.2:0));
     if(mode==='countdown'||lastD<0)fov=desired;else fov+=(desired-fov)*(1-Math.exp(-dt*4));
@@ -390,7 +481,7 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
    if(shaderError||gl.isContextLost())throw Error('3D presentation failed');
   }
   // Adapt presentation only. Leave input timing, state and ghost samples alone.
-  function sample(ms){
+  function adapt(ms){
    if(ms<=0||ms>250)return;
    spent+=ms;checks++;
    if(checks>=75){
@@ -400,7 +491,6 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
     checks=0;spent=0
    }
   }
-  size();
   return {size,update,render,sample,
    async warm(){
     stage('shaders');

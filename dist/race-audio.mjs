@@ -18,11 +18,17 @@ export function rideParams(s,brake=false,bank){
   const lean=clamp(bank??normalizedBank(s),-1,1), turn=Math.abs(lean);
   const push=brake?0:clamp(s.boostLeft*3.5);
   const surface=1+.14*Math.sin(s.d*.57)+.08*Math.sin(s.d*1.73);
+  // The tire regains its normal tone as the measured load settles. A close
+  // pass, braking alone, or a core without rider telemetry leaves it untouched.
+  const pass=s.lastPass;
+  const load=pass?.lost>0&&pass.clearance<0
+    ? clamp(s.rider?.impact)*clamp((pass.before-speed)/pass.lost) : 0;
   return {
     speed, lean, push,
     rollRate:Math.max(.18,speed/25),
     rollGain:(.144+.234*v)*surface*(1+.25*turn),
-    bodyHz:98+86*v+32*turn,
+    bodyHz:(98+86*v+32*turn)*(1-.22*load),
+    treadHz:(315+speed*13)*(1-.49*load),
     hubGain:(.102+.068*v)*(1-.43*push)*(brake?1.07:1),
     airGain:(.008+.061*v*v+.009*push)*(1+.12*Math.sin(s.d*.21)+.16*Math.sin(s.d*.35)),
     airHz:232+638*v+123*push,
@@ -148,7 +154,7 @@ function mixer(ctx){
     const r=rideParams(s,brake,bankOverride);
     const {rollRate:rate,lean,rollGain:roll,speed}=r;
     set(loops.body,t,rate,roll,r.bodyHz,lean*.32);
-    set(loops.tread,t,rate,roll*.191,315+speed*13,lean*.49);
+    set(loops.tread,t,rate,roll*.191,r.treadHz,lean*.49);
     set(loops.hub,t,rate,r.hubGain,0,lean*.25-.08);
     set(loops.air,t,.84+speed*.006,r.airGain,r.airHz,-lean*.19,.067);
     set(loops.rub,t,.58+.48*rate,r.rubGain,r.rubHz,lean*.62,.018);
@@ -199,11 +205,22 @@ function mixer(ctx){
         readyGain.setValueAtTime(0,t+.074);
         break;
       case 'miss':sweep(t,.113,1470,341,.19,pan);break;
-      case 'bump':
-        hit('kick',t,.201,.79);hit('click',t,.143,.52,pan);
-        hit('click',t+.043,.105,.76,-pan);hit('kick',t+.067,.075,1.54);
-        sweep(t,.154,1240,210,.235,pan);
+      case 'bump': {
+        const p=s.lastPass, force=p?.lost==null?1:.28+.72*clamp(p.lost/22);
+        const depth=p?clamp(-p.clearance/.95):1;
+        if(p?.kind==='graze'){
+          // One dry lateral scuff, with no second heavy impact or pitched alert.
+          hit('click',t,.143*force,1.44-.53*depth,pan);
+          hit('kick',t,.045*force,1.51);
+          sweep(t,.154*force,3320,970,.09+.046*force,pan);
+          hit('click',t+.026,.073*force,1.09,pan);
+        }else{
+          hit('kick',t,.201*force,.95-.16*depth);hit('click',t,.143*force,.52,pan);
+          hit('click',t+.043,.105*force,.76,-pan);hit('kick',t+.067,.075*force,1.54);
+          sweep(t,.154*force,1240,210,.235,pan);
+        }
         break;
+      }
       case 'good':
       case 'perfect':
       case 'express':{
@@ -238,16 +255,16 @@ export function createRaceScore({lanes,nextGate,gateCue,notify=()=>{}}){
     return {lane:gate.lane,ready:gap<=14&&gap>=-3&&Math.abs(lanes[gate.lane]-s.x)<=1.1};
   });
   let mix,previous,lastCount,perfect,good,express,bumps,missed,block,braking;
-  let signalled=-1,gateSide=0;
+  let signalled=-1,gateSide=0,lastPassT;
   function reset(keepGate=false){
     previous=undefined;gateSide=0;
     if(!keepGate)signalled=-1;
   }
   function frame(s,mode,{brake=false,count=0,bank}={},at=mix?.now()??0){
     mix?.mode(mode,at);
-    function fire(kind,pan=0){
-      mix?.cue(kind,s,at,pan);
-      notify(kind,at,pan);
+    function fire(kind,pan=0,when=at){
+      mix?.cue(kind,s,when,pan);
+      notify(kind,when,pan);
     }
     const number=Math.ceil(count);
     if(mode==='countdown'&&(previous!==mode||number!==lastCount))fire('count');
@@ -259,8 +276,16 @@ export function createRaceScore({lanes,nextGate,gateCue,notify=()=>{}}){
       mix?.ride(s,brake,bank,at);
       if(previous==='countdown')fire('go');
       if(previous==='running'){
-        if(s.collisions>bumps)fire('bump',side||.22);
-        else if(s.express>express)fire('express',gateSide);
+        if(s.collisions>bumps){
+          const p=s.lastPass;
+          if(p===undefined)fire('bump',side||.22); // Legacy core.
+          else if(p&&p.t!==lastPassT&&p.clearance<0&&(p.kind==='graze'||p.kind==='hit')){
+            // The obstacle is on the opposite side of the rider. Center a head-on hit.
+            // Offline schedules can honor the swept crossing. Live audio starts now.
+            const pan=-p.side*.6*clamp(1+p.clearance/.95);
+            fire('bump',pan,Math.max(mix?.now()??0,at-clamp(s.elapsed-p.t,0,.12)));
+          }
+        }else if(s.express>express)fire('express',gateSide);
         else if(s.perfect>perfect)fire('perfect',gateSide);
         else if(s.good>good)fire('good',gateSide);
         else if(s.missed>missed)fire('miss',gateSide);
@@ -277,7 +302,7 @@ export function createRaceScore({lanes,nextGate,gateCue,notify=()=>{}}){
       }
       block=segment;braking=brake;
     }else if(mode!=='paused')signalled=-1;
-    previous=mode;lastCount=number;
+    previous=mode;lastCount=number;lastPassT=s.lastPass?.t;
     perfect=s.perfect;good=s.good;express=s.express;bumps=s.collisions;missed=s.missed;
   }
   return {
