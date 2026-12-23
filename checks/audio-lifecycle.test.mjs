@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {verifiedTemplate} from '../tools/version-cache.mjs';
 import {createRaceAudio} from '../dist/race-audio.mjs';
 import {start,newRun,gateCue,LANES} from '../dist/race-core.mjs';
 
@@ -170,7 +171,9 @@ test('no audio API gives a clear fallback and no phantom device',t=>{
 });
 test('the original race mix is intact and only four mobile runtime files changed',()=>{
   const read=file=>readFileSync(new URL('../'+file,import.meta.url));
-  const hash=file=>createHash('sha256').update(read(file)).digest('hex');
+  // Compare the entry before release URL generation, after verifying the live graph.
+  const original=verifiedTemplate();
+  const hash=file=>createHash('sha256').update(file==='dist/index.html'?original:read(file)).digest('hex');
   // The pre-mobile release retained the v3 audio module byte for byte.
   const prior='tests/fixtures/v3/dist/race-audio.mjs';
   const baseline='tests/fixtures/v4-mobile-base.sha256';
@@ -190,6 +193,11 @@ test('the original race mix is intact and only four mobile runtime files changed
     ['dist/game.mjs','a878b8234dec6594b396e0c9244ac43f5e9f9b980c69a02ef3655e3efcb2c000'],
     ['dist/race-audio.mjs','297001099ec5c999533f15b7549d9bb1c71d2214f6ec5e79b18a35c3ab596f51'],
   ]);
-  for(const [file,old] of manifest)assert.equal(hash(file),mobile.get(file)??old,file);
-  assert.deepEqual([...manifest].filter(([file,old])=>hash(file)!==old).map(([file])=>file).sort(),[...mobile.keys()]);
+  // Reconstruct the original mobile comparison for the three renderer
+  // files now covered by the separate rider motion and runtime byte checks.
+  const v5=new Map(read('tests/fixtures/v5-base.sha256').toString().trim().split('\n')
+    .map(row=>row.split('  ').reverse()));
+  const atMobile=file=>file.startsWith('dist/berlin')?v5.get(file):hash(file);
+  for(const [file,old] of manifest)assert.equal(atMobile(file),mobile.get(file)??old,file);
+  assert.deepEqual([...manifest].filter(([file,old])=>atMobile(file)!==old).map(([file])=>file).sort(),[...mobile.keys()]);
 });

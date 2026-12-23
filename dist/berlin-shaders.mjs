@@ -23,7 +23,7 @@ vec3 haze(vec3 c,float d,float bias){
 `;
 export const formVert=/* glsl */`
 #ifdef COURIER_RIG
-uniform mat4 uArm[6];
+uniform mat4 uJoint[9];
 #endif
 varying vec3 vPaint;
 varying vec3 vWorld;
@@ -35,8 +35,8 @@ void main(){
  vec3 n=normal;
  #ifdef COURIER_RIG
    if(uv.y>.5){
-     mat4 arm=uArm[int(uv.y+.5)-1];
-     p=arm*p;n=mat3(arm)*n;
+     mat4 joint=uJoint[int(uv.y+.5)-1];
+     p=joint*p;n=mat3(joint)*n;
    }
  #endif
  #ifdef USE_INSTANCING

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {verifiedTemplate} from '../tools/version-cache.mjs';
 import {roadCue,ink,alpha} from '../dist/road-cue.mjs';
 import {projectedCue} from '../dist/projected-cue.mjs';
 import {cases} from '../analyze.mjs';
@@ -18,10 +19,16 @@ function faces(s,q){
 test('the corrected baseline preserves the released renderer and every immutable file',()=>{
  // Mobile activation and recovery changed. The lifecycle test compares the unchanged race mix.
  assert.equal(createHash('sha256').update(read('../dist/race-audio.mjs')).digest('hex'),'297001099ec5c999533f15b7549d9bb1c71d2214f6ec5e79b18a35c3ab596f51');
- for(const f of ['index.html','race-core.mjs','berlin-shaders.mjs','contact.mjs','route.mjs','assets/district.glb','assets/courier.glb','assets/spire.glb']){
-  assert.deepEqual(read('../dist/'+f),read('../tests/fixtures/v3/dist/'+f));
+ for(const f of ['index.html','race-core.mjs','contact.mjs','route.mjs','assets/district.glb','assets/courier.glb','assets/spire.glb']){
+  // Keep the original HTML assertion behind a full graph and byte check.
+  assert.deepEqual(f==='index.html'?verifiedTemplate():read('../dist/'+f),read('../tests/fixtures/v3/dist/'+f));
  }
  const released=read('../tests/fixtures/v3/RUNTIME-SHA256SUMS').toString().trim().split('\n');
+ // Only the rider joint palette changed in the vertex shader.
+ const originalShader=read('../tests/fixtures/v3/dist/berlin-shaders.mjs').toString();
+ assert.equal(read('../dist/berlin-shaders.mjs').toString(),originalShader
+   .replace('uArm[6]','uJoint[9]').replace('mat4 arm=uArm','mat4 joint=uJoint')
+   .replace('p=arm*p;n=mat3(arm)*n;','p=joint*p;n=mat3(joint)*n;'));
  const renderer=released.find(line=>line.endsWith('  dist/berlin.mjs'));
  assert.equal(createHash('sha256').update(read('../tests/fixtures/v3/dist/berlin.mjs')).digest('hex'),renderer.split('  ')[0]);
  assert.deepEqual(read('../dist/style.css'),read('../tests/fixtures/approved/style.css'));

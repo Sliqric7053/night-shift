@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {verifiedTemplate} from './tools/version-cache.mjs';
 import {newRun,start,tick,nextHazard,HZ,MAX_SPEED,validRecord} from './dist/race-core.mjs';
 import {projectedCue,PREVIEW_STEPS} from './dist/projected-cue.mjs';
 import {cases,analyze,routeMatrix} from './analyze.mjs';
@@ -23,10 +24,13 @@ test('frozen gameplay, score and UI files match and the concept image has the ap
   if(['dist/game.mjs','dist/berlin.mjs','dist/berlin-2d.mjs','dist/style.css','dist/experience.mjs','dist/route-cues.mjs'].includes(path))continue;
   // The sanitized PNG and mobile audio lifecycle have independent approved hashes.
   const expected={
+   'dist/berlin-shaders.mjs':'e0f6fea71af6b7e99774ff15d4aacd4dda35cabf66b6c2d8a338ad3063655183',
    'dist/assets/concept.png':'fded7707247aa1e4f02166e51412c5311b9d8905da793a7c3d3e46f29e54a58f',
    'dist/race-audio.mjs':'297001099ec5c999533f15b7549d9bb1c71d2214f6ec5e79b18a35c3ab596f51'
   }[path]??sha;
-  assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'),expected,path);
+  // The verified release document differs only in generated dependency URLs.
+  const bytes=path==='dist/index.html'?verifiedTemplate():readFileSync(path);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),expected,path);
  }
 });
 

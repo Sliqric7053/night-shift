@@ -23,7 +23,7 @@ function hashes(file) {
 
 test('the runtime manifest covers exactly the public files with their release bytes',()=>{
   const release=hashes('RUNTIME-SHA256SUMS');
-  assert.equal(release.size,29);
+  assert.equal(release.size,30);
   assert.deepEqual(inventory('dist'),[...release.keys()].sort());
   for(const [path,digest] of release)assert.equal(hash(path),digest,path);
   // Retain the privacy-reviewed image, editable scene and pre-fix control.

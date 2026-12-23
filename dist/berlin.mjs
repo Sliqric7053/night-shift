@@ -1,3 +1,4 @@
+import {riderPose,coastPose} from './rider-motion.mjs';
 import {roadCue,ink,alpha} from './road-cue.mjs';
 import {scuffs} from './contact.mjs';
 import * as T from 'three';
@@ -263,12 +264,24 @@ function decorate(scene,library,uniforms,material,gateMat,expressMat,hazardMat,b
  }
 }
 
-// Six rigid regions of the existing Pilot mesh (Surface V) share one draw.
-// Solve elbows in torso space, pinning both gloves to the bike's handles.
-function arms(pilot,material){
- const joints=Array.from({length:6},()=>new T.Matrix4());
+// The existing Blender draw batches share geometry between player and ghost.
+// Label the disconnected waist, helmet and lower fork sliders once in memory.
+// These vertex ranges follow the profiles in export-assets.py. The release
+// tests pin the mesh and verify that no triangle crosses a joint boundary.
+function bindCourier(asset){
+ function tag(name,first,end,joint){
+  const uv=asset.getObjectByName(name).geometry.attributes.uv;
+  for(let i=first;i<end;i++)uv.setY(i,joint)
+ }
+ tag('Pilot',0,72,7);tag('Pilot',1680,2320,8);
+ tag('Chassis',340,368,9);tag('Chassis',516,544,9)
+}
+
+function upperBody(pilot,material){
+ const joints=Array.from({length:9},()=>new T.Matrix4());
  material.defines={...material.defines,COURIER_RIG:1};
- material.uniforms.uArm=unit(joints);
+ material.uniforms.uJoint=unit(joints);
+ const neck=new V(0,1.554,-.211),offset=new V(),angles=new T.Euler();
  const inverse=new T.Matrix4(),q=new T.Quaternion();
  const aim=new V(),elbow=new V(),grip=new V(),axis=new V(),bend=new V();
  const sides=[-1,1].map((side,i)=>{
@@ -281,15 +294,32 @@ function arms(pilot,material){
   m.makeRotationFromQuaternion(q);
   m.setPosition(aim.copy(from).applyQuaternion(q).negate().add(to))
  }
- return function(){
+ return function(body,waist,frame){
+  // Leave a small elbow bend at full reach. Drop the shoulder girdle
+  // into the jacket when a fast reversal would otherwise pull a glove off.
+  pilot.updateMatrix();
+  let tuck=0;
+  for(const {a,c,l,r} of sides){
+   aim.copy(a).applyMatrix4(pilot.matrix).sub(c);
+   const height=Math.sqrt(Math.max(0,(l+r-.012)**2-aim.x**2-aim.z**2));
+   tuck=Math.max(tuck,aim.y-height)
+  }
+  pilot.position.y-=tuck;
   pilot.updateMatrix();inverse.copy(pilot.matrix).invert();
+  joints[6].multiplyMatrices(inverse,waist);
+  // Keep the gaze up while the shoulders absorb a load.
+  const helmet=joints[7].makeRotationFromEuler(angles.set(.81*body.pitch,-body.gaze,-body.headRoll,'ZXY'));
+  helmet.setPosition(offset.copy(neck).applyMatrix4(helmet).negate().add(neck));
+  helmet.elements[13]+=body.lift;
+  // The lower sliders stay at the axle while the frame compresses.
+  joints[8].copy(frame).invert();
   for(const {a,b,c,side,index,l,r,upper,lower} of sides){
    grip.copy(c).applyMatrix4(inverse);
    axis.subVectors(grip,a);
    const length=axis.length();axis.normalize();
    const along=(l*l-r*r+length*length)/(2*length);
    const reach=Math.sqrt(Math.max(0,l*l-along*along));
-   bend.set(side*.72,-.62,1).addScaledVector(axis,-axis.dot(bend)).normalize();
+   bend.set(side*(1.04+.92*body.load+.36*side*body.turn),-.56+.32*body.load,1).addScaledVector(axis,-axis.dot(bend)).normalize();
    elbow.copy(a).addScaledVector(axis,along).addScaledVector(bend,reach);
    rotate(joints[index],a,a,upper,bend.subVectors(elbow,a));
    rotate(joints[index+1],b,elbow,lower,bend.subVectors(grip,elbow));
@@ -302,7 +332,11 @@ function courier(scene,asset,material){
  const root=new T.Group(),swing=new T.Group(),parts={};
  scene.add(root);root.add(swing);swing.add(asset);
  asset.traverse(m=>{if(m.isMesh){m.material=material;parts[m.name]=m}});
- const pilot=parts.Pilot,solveArms=arms(pilot,material);
+ const pilot=parts.Pilot,solveBody=upperBody(pilot,material);
+ // Both hubs remain on the rigid wheelbase. Pitch only the sprung frame.
+ swing.add(parts.BackWheel,parts.FrontWheel);
+ const rear=parts.BackWheel.position,waist=new T.Matrix4(),base=new V();
+ const sole=new V(0,-.09,-.07);
  const links=['L','R'].map((key,i)=>{
   const top=parts['Upper'+key],leg=parts['Lower'+key],shoe=parts['Shoe'+key],pedal=parts['Crank'+key];
   const a=leg.position.clone().sub(top.position),b=shoe.position.clone().sub(leg.position);
@@ -310,38 +344,41 @@ function courier(scene,asset,material){
  });
  const ankle=new V(),diff=new V(),knee=new V(),axis=new V(),p={};
  const pivot=new V(0,1.064,.188),pelvis=new V();
- function pose(d,x,lean,yaw,rider,corner=0,reduced=false){
-  // The swing pivots on the road. For the toroidal tyre, a tiny correction
-  // keeps the tread touching the road as its axle banks.
-  frame(d,x,.002+.04*(1-Math.cos(lean)),p);root.position.set(p.x,p.y,p.z);
+ function pose(d,x,yaw,body){
+  const lean=-body.bank,cs=Math.cos(lean),sn=Math.sin(lean);
+  // The tread has a 343 mm centre radius and a 40 x 47.2 mm section.
+  frame(d,x,Math.hypot(.04*cs,.0472*sn)-.04*cs,p);
+  root.position.set(p.x,p.y,p.z);
   root.rotation.set(Math.atan(p.grade),-p.yaw,0,'YXZ');
   swing.rotation.set(0,yaw,lean,'YXZ');
   parts.BackWheel.rotation.x=parts.FrontWheel.rotation.x=-d/.383;
-  const phase=-1.42-d*.353;
-  const load=rider?.brace??0,compression=rider?.compression??0;
-  const pitch=(rider?.pitch??0)*(reduced?.5:1);
-  const kick=(rider?.kick??0)*(reduced?.4:1);
-  const counter=rider?-rider.lean-lean-corner*.22:-lean*.31;
-  // Rider roll is absolute in the core. Subtract the parent's bike roll once.
-  // The rider's weight moves forward off the saddle under compression.
+  asset.rotation.x=-Math.asin(body.sag/1.199);
+  asset.position.copy(rear).applyQuaternion(asset.quaternion).negate().add(rear);
+  asset.updateMatrix();
+  const {phase,load,turn}=body;
   pelvis.copy(pivot);
-  pelvis.x+=kick+.011*Math.sin(phase)*(1-load);
-  pelvis.y+=.008*Math.sin(phase*2)*(1-load)-compression;
-  pelvis.z-=.056*load+.47*compression;
-  pilot.rotation.set(-pitch+.012*Math.cos(phase*2)*(1-load),0,counter,'ZXY');
+  pelvis.x+=body.hipX;pelvis.y-=body.drop;pelvis.z+=body.hipBack;
+  waist.makeRotationZ(-body.hipRoll);
+  waist.setPosition(base.copy(pivot).applyMatrix4(waist).negate().add(pelvis));
+  pilot.rotation.set(-body.pitch,-body.twist,-body.roll,'ZXY');
   pilot.position.copy(pivot).applyQuaternion(pilot.quaternion).negate().add(pelvis);
-  solveArms();
-  // Position the hip sockets before solving the knees against the crank.
+  solveBody(body,waist,asset.matrix);
   for(const {top,leg,shoe,pedal,rest,len1,len2,base1,base2,phase:offset} of links){
-   top.position.copy(rest).sub(pivot).add(pelvis);
-   const a=phase+offset;
+   top.position.copy(rest).applyMatrix4(waist);
+   const a=phase+offset,side=Math.sign(rest.x);
    pedal.rotation.x=a;
-   ankle.set(rest.x,.43-.184*Math.cos(a),.055-.184*Math.sin(a));
+   // Rotate the foot around the actual pedal surface, never the ankle.
+   shoe.rotation.x=body.heel+body.effort*(.18*Math.sin(a)-.08);
+   ankle.set(0,-.184,0).applyQuaternion(pedal.quaternion).add(pedal.position);
+   ankle.x=rest.x;
+   ankle.sub(axis.copy(sole).applyQuaternion(shoe.quaternion));
    diff.subVectors(ankle,top.position);
    const length=diff.length();
    const along=(len1*len1-len2*len2+length*length)/(2*length);
    const lift=Math.sqrt(Math.max(0,len1*len1-along*along));
-   knee.set(Math.sign(rest.x)*length*load*.24,-diff.z,diff.y);
+   // Open the inside knee and let the outside leg track the frame.
+   const spread=.102+.26*load+.27*Math.max(0,side*turn);
+   knee.set(side*length*spread,-diff.z,diff.y);
    knee.addScaledVector(diff,-knee.dot(diff)/(length*length)).normalize().multiplyScalar(lift).addScaledVector(diff,along/length);
    top.quaternion.setFromUnitVectors(base1,axis.copy(knee).normalize());
    leg.position.copy(top.position).add(knee);
@@ -448,9 +485,11 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
   const asphalt=road(scene,uniforms,budget);
   const city=decorate(scene,library,uniforms,shell(),shell(0,0,1),shell(0,1,1),shell(0,0,1),budget);
   const chips=contactTrail(scene),preview=forecast(scene);
+  bindCourier(bike);
+  const ghostBike=bike.clone(true);
   const player=courier(scene,bike,shell(1));
   const ghostMaterial=shell(1,0,0,0,.65);
-  const ghost=courier(scene,bike.clone(true),ghostMaterial);
+  const ghost=courier(scene,ghostBike,ghostMaterial);
   ghost.root.visible=false;
   scene.add(spire);spire.traverse(o=>{if(o.isMesh)o.material=shell(0,0,0,1)});
   const look=new V(),camLoc={},target={},a={},b={};
@@ -485,14 +524,14 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
    frame(d,0,0,a);frame(d+13,0,0,b);
    const corner=b.yaw-a.yaw;
    lean+=(-clamp((s.bank??s.vx*.052)+corner*.69,-.43,.43)-lean)*(1-Math.exp(-dt*12));
-   player.pose(d,x,lean,-Math.atan2(s.vx,Math.max(24,s.speed))*.8,s.rider,corner,reduced);
+   player.pose(d,x,-Math.atan2(s.vx,Math.max(24,s.speed))*.8,riderPose(s,corner,reduced));
    chips(s,reduced);preview(s,hint);
    uniforms.uImpact.value=reduced?0:s.rider?.impact??0;
    const prior=record&&mode==='running'?ghostAt(record,s.elapsed):null;
    const separation=prior?Math.hypot(prior.d-d,prior.x-x):0;
    ghost.root.visible=!!(prior&&prior.d>d-1.6&&prior.d<d+74&&separation>.55);
    if(ghost.root.visible){
-    ghost.pose(prior.d,prior.x,0,0);ghostMaterial.uniforms.uGhost.value=.68*clamp((separation-.55)*.76,0,1)
+    ghost.pose(prior.d,prior.x,0,coastPose(prior.d,s.elapsed));ghostMaterial.uniforms.uGhost.value=.68*clamp((separation-.55)*.76,0,1)
    }
    // The skyline landmark stays distant; a small world-space parallax avoids the
    // discontinuity of recycling the tower every time a road tile rolls over.

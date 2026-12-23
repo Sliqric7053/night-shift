@@ -9,10 +9,36 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23060d1b' rx='8'/%3E%3Cpath d='M6 50L14 14H24L37 33L41 14H53L45 50H35L22 31L18 50Z' fill='%2375ffec'/%3E%3C/svg%3E">
   <link rel="preload" href="./fonts/SpaceGrotesk-Bold.woff" as="font" type="font/woff" crossorigin>
   <link rel="preload" href="./fonts/BarlowCondensed-BoldItalic.woff" as="font" type="font/woff" crossorigin>
-  <link rel="stylesheet" href="./style.css">
-  <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
-  <script type="module" src="./experience.mjs"></script>
-  <script type="module" src="./game.mjs"></script>
+  <link rel="stylesheet" href="./style.css?v=ns6-626a7e1cb538ac01">
+  <script type="importmap">
+  {
+    "imports": {
+      "./berlin-2d.mjs": "./berlin-2d.mjs?v=ns6-626a7e1cb538ac01",
+      "./berlin-shaders.mjs": "./berlin-shaders.mjs?v=ns6-626a7e1cb538ac01",
+      "./berlin.mjs": "./berlin.mjs?v=ns6-626a7e1cb538ac01",
+      "./contact.mjs": "./contact.mjs?v=ns6-626a7e1cb538ac01",
+      "./experience-math.mjs": "./experience-math.mjs?v=ns6-626a7e1cb538ac01",
+      "./experience.mjs": "./experience.mjs?v=ns6-626a7e1cb538ac01",
+      "./game.mjs": "./game.mjs?v=ns6-626a7e1cb538ac01",
+      "./projected-cue.mjs": "./projected-cue.mjs?v=ns6-626a7e1cb538ac01",
+      "./race-audio.mjs": "./race-audio.mjs?v=ns6-626a7e1cb538ac01",
+      "./race-core.mjs": "./race-core.mjs?v=ns6-626a7e1cb538ac01",
+      "./rider-motion.mjs": "./rider-motion.mjs?v=ns6-626a7e1cb538ac01",
+      "./road-cue.mjs": "./road-cue.mjs?v=ns6-626a7e1cb538ac01",
+      "./route-cues.mjs": "./route-cues.mjs?v=ns6-626a7e1cb538ac01",
+      "./route.mjs": "./route.mjs?v=ns6-626a7e1cb538ac01",
+      "./vendor/three/build/three.core.js": "./vendor/three/build/three.core.js?v=ns6-626a7e1cb538ac01",
+      "./vendor/three/build/three.module.js": "./vendor/three/build/three.module.js?v=ns6-626a7e1cb538ac01",
+      "./vendor/three/examples/jsm/loaders/GLTFLoader.js": "./vendor/three/examples/jsm/loaders/GLTFLoader.js?v=ns6-626a7e1cb538ac01",
+      "./vendor/three/examples/jsm/utils/BufferGeometryUtils.js": "./vendor/three/examples/jsm/utils/BufferGeometryUtils.js?v=ns6-626a7e1cb538ac01",
+      "three": "./vendor/three/build/three.module.js?v=ns6-626a7e1cb538ac01",
+      "three/addons/loaders/GLTFLoader.js": "./vendor/three/examples/jsm/loaders/GLTFLoader.js?v=ns6-626a7e1cb538ac01",
+      "three/addons/utils/BufferGeometryUtils.js": "./vendor/three/examples/jsm/utils/BufferGeometryUtils.js?v=ns6-626a7e1cb538ac01"
+    }
+  }
+  </script>
+  <script type="module" src="./experience.mjs?v=ns6-626a7e1cb538ac01"></script>
+  <script type="module" src="./game.mjs?v=ns6-626a7e1cb538ac01"></script>
 </head>
 <body>
 <main id="game" aria-label="Night Shift racing game">

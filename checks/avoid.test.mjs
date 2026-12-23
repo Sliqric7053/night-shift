@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {verifiedTemplate} from '../tools/version-cache.mjs';
 import {gateCue} from '../dist/race-core.mjs';
 import {projectedCue} from '../dist/projected-cue.mjs';
 import {guideForRoad} from '../dist/road-cue.mjs';
@@ -54,18 +55,21 @@ test('every predicted immediate risk produces a valid single direction or a neut
  }
  assert(checks>600);assert(neutral>0);console.log('Risk instructions verified',checks,'including',neutral,'neutral');
 });
-test('only the approved guidance, camera, audio and sanitized image changes differ from the first v4 candidate',()=>{
+test('guidance, mobile camera, rider motion, audio and sanitized image changes since the first v4 candidate',()=>{
  const hashes=path=>new Map(readFileSync(path,'utf8').trim().split('\n').map(line=>{
   const [sha,file]=line.split(/\s+/);return [file,sha];
  }));
  const prior=hashes('tests/fixtures/v4-base.sha256');
  const current=hashes('RUNTIME-SHA256SUMS');
+ // Verify the generated URLs and manifest before comparing historical HTML.
+ const original=verifiedTemplate();
+ current.set('dist/index.html',createHash('sha256').update(original).digest('hex'));
  assert.equal(prior.size,29);
- assert.deepEqual([...prior.keys()].sort(),[...current.keys()].sort());
+ assert.deepEqual([...prior.keys(),'dist/rider-motion.mjs'].sort(),[...current.keys()].sort());
  assert.deepEqual([...current.keys()].filter(k=>current.get(k)!==prior.get(k)).sort(),
-  ['dist/assets/concept.png','dist/berlin-2d.mjs','dist/berlin.mjs','dist/experience.mjs','dist/game.mjs','dist/race-audio.mjs','dist/road-cue.mjs','dist/route-cues.mjs']);
+  ['dist/assets/concept.png','dist/berlin-2d.mjs','dist/berlin-shaders.mjs','dist/berlin.mjs','dist/experience.mjs','dist/game.mjs','dist/race-audio.mjs','dist/rider-motion.mjs','dist/road-cue.mjs','dist/route-cues.mjs']);
  // The mobile release replaces the audio lifecycle. Pin those bytes separately.
  assert.equal(createHash('sha256').update(readFileSync('dist/race-audio.mjs')).digest('hex'),'297001099ec5c999533f15b7549d9bb1c71d2214f6ec5e79b18a35c3ab596f51');
  for(const f of ['projected-cue.mjs','style.css','race-core.mjs','experience-math.mjs','index.html'])
-  assert.equal(createHash('sha256').update(readFileSync('dist/'+f)).digest('hex'),prior.get('dist/'+f),f);
+  assert.equal(createHash('sha256').update(f==='index.html'?original:readFileSync('dist/'+f)).digest('hex'),prior.get('dist/'+f),f);
 });

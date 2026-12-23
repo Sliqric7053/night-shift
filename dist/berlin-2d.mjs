@@ -1,3 +1,4 @@
+import {riderPose,coastPose} from './rider-motion.mjs';
 import {roadCue,ink,alpha} from './road-cue.mjs';
 import {exchange,scuffs} from './contact.mjs';
 import {drawForkSign} from './route-cues.mjs';
@@ -182,31 +183,73 @@ export function paintRace(c,s,record,mode,reduced,hint=null){
   c.save();c.lineCap='round';c.translate(X,Y);c.scale(S*1.1,S*1.1);
   c.globalAlpha=ghost?.29:1;
   c.fillStyle='#061127aa';c.beginPath();c.ellipse(0,0,.51,.092,0,0,Math.PI*2);c.fill();
-  const r=ghost?null:s.rider;
-  const curve=(next.yaw-here.yaw)*.54;
-  const roll=ghost?0:s.bank+curve,counter=r?r.lean-s.bank-.68*curve:0;
-  const down=r?.compression??0,kick=(r?.kick??0)*(reduced?.4:1),pitch=(r?.pitch??0)*(reduced?.5:1);
-  c.rotate(roll);
-  c.lineWidth=.103;c.strokeStyle='#081321';c.beginPath();c.ellipse(0,-.394,.076,.386,0,0,Math.PI*2);c.stroke();
-  c.lineWidth=.014;c.strokeStyle=mint;c.stroke();
-  for(let sign of [-1,1]){
-   const pedal=.489+sign*.17*Math.sin(distance*.353);
-   path(ghost?mint:'#eb6644',.07,[0,-.42],[sign*.149,-.93],[0,-1.19]);
-   const knee=.207+.071*(r?.brace??0);
-   path(ghost?mint:'#192337',.142,[kick+sign*.104,-1.128+down],[kick*.5+sign*knee,-(.81+pedal*.12)+down*.4],[sign*.17,-pedal]);
-   path('#dae8e6',.062,[sign*.122,-pedal],[sign*.207,-pedal]);
-   const elbow=sign*(.375+.061*(r?.brace??0))+kick*.5+.18*counter;
-   const shoulder=[sign*.207+kick+.39*counter,-1.43+down+pitch*.21];
-   path('#152439',.115,shoulder,[elbow,-1.17+down*.5],[sign*.261,-1]);
-   path(ghost?mint:'#fc6339',.139,shoulder,[elbow,-1.244+down*.54])
+  const pose=ghost?coastPose(distance,s.elapsed):riderPose(s,next.yaw-here.yaw,reduced);
+  const {bank,phase,roll,hipX,hipRoll,turn,pitch,load,sag,effort}=pose;
+  const jersey=ghost?mint:'#fe6036',trail=ghost?mint:'#f3ede2';
+  const down=pose.drop+sag*.36,hipY=-1.064+down;
+  const reach=.398-.27*pitch-.55*sag;
+  const sideView=ghost?0:Math.max(-.15,Math.min(.15,.025*s.vx));
+  c.rotate(bank);
+  // Ground the rear tread at the lower tangent of the banked ellipse.
+  const axle=-.338-.052/Math.cos(bank);
+  path('#182536',.085,[sideView,-.91+sag],[sideView,-.458]);
+  path('#b3cde1',.055,[-.31,-1+sag],[.31,-1+sag]);
+  for(const side of [-1,1]){
+   path(jersey,.056,[0,axle],[side*.109,-.883+down*.21],[sideView,-1+sag]);
+   path('#425672',.037,[0,axle],[side*.16,-.458+down*.21]);
   }
-  c.translate(kick,-1.064+down);c.rotate(counter);c.scale(1,1-pitch*.45);c.translate(0,1.064);
-  disc(0,-1.628,.194,'#102137');disc(0,-1.674,.179,'#f2f1e8');
-  path(mint,.046,[-.139,-1.611],[.139,-1.611]);
-  poly(dark,[-.25,-1.501],[.25,-1.501],[.218,-.956],[-.218,-.956]);
-  poly(ghost?mint:'#ff9d45',[-.204,-1.474],[.204,-1.474],[.185,-1.091],[-.185,-1.091]);
-  for(let j=-1;j<2;j++)path('#fff0cb',.022,[-.032+j*.055,-1.25],[.023+j*.055,-1.331]);
-  path('#ff4a65',.036,[-.148,-1.032],[.148,-1.032]);c.restore()
+  c.lineWidth=.104;c.strokeStyle='#081321';c.beginPath();c.ellipse(0,axle,.07,.338,0,0,Math.PI*2);c.stroke();
+  c.lineWidth=.014;c.strokeStyle=mint;c.stroke();
+  path('#526880',.043,[0,axle-.269],[0,axle+.269]);
+  disc(0,axle,.054,dark);disc(0,axle,.025,mint);
+  path('#0b1428',.065,[-.103,-.83],[.103,-.83]);
+  path('#ff4461',.032,[-.064,-.838],[.064,-.838]);
+  for(const side of [-1,1]){
+   const a=phase+(side>0?Math.PI:0);
+   const pedal=-.498+.174*Math.cos(a)+.049*Math.sin(a)+.35*sag;
+   const heel=pose.heel+effort*(.18*Math.sin(a)-.08);
+   const hip=[hipX+side*.14*Math.cos(hipRoll),hipY+side*.14*Math.sin(hipRoll)];
+   const knee=[hipX*.61+side*(.203+.048*load+.088*Math.max(0,side*turn)-.044*Math.cos(a)),
+    (hip[1]+pedal)*.5-.077-.04*Math.sin(a)];
+   const foot=[side*.169,pedal-.06+.074*heel];
+   path('#7c8ea8',.03,[side*.093,-.496],[side*.122,pedal],[side*.20,pedal]);
+   path('#111b30',.145,hip,knee);
+   path('#253752',.09,hip,knee);
+   path('#111b30',.115,knee,foot);
+   path('#364961',.077,knee,foot);
+   const cuff=[foot[0]*.73+knee[0]*.27,foot[1]*.73+knee[1]*.27];
+   path(mint,.026,[cuff[0]-.047,cuff[1]],[cuff[0]+.047,cuff[1]]);
+   path('#f46236',.046,[foot[0]-.058,pedal-.012],[foot[0]+.058,pedal-.012]);
+   path(trail,.078,[foot[0]-.035,foot[1]],[foot[0]+.035,foot[1]]);
+   // The gloves remain on the bar. A flexed elbow opens into the load.
+   const shoulder=[hipX+reach*Math.sin(roll)+side*.218*Math.cos(roll),
+      hipY-reach*Math.cos(roll)+side*(.218*Math.sin(roll)+.06*pose.twist)];
+   const glove=[side*.284,-1+sag];
+   const elbow=[.54*shoulder[0]+.46*glove[0]+side*(.136+.084*load+.044*side*turn),
+    (shoulder[1]+glove[1])*.5+.039*load];
+   path('#14223b',.128,shoulder,elbow,glove);
+   path(jersey,.16,shoulder,elbow);
+   path(trail,.034,[.38*shoulder[0]+.62*elbow[0]-.045,.38*shoulder[1]+.62*elbow[1]],
+    [.38*shoulder[0]+.62*elbow[0]+.045,.38*shoulder[1]+.62*elbow[1]]);
+   disc(...glove,.064,'#132037');
+  }
+  c.translate(hipX,hipY);
+  c.save();c.rotate(hipRoll);path('#1b2a42',.17,[-.128,0],[.128,0]);c.restore();
+  c.rotate(roll);
+  c.save();c.translate(0,-reach-.195+.10*pitch-pose.lift);c.rotate(pose.headRoll);
+  disc(0,.035,.178,'#0f2138');disc(0,-.018,.166,trail);
+  const look=pose.gaze*.126;
+  path(mint,.043,[-.134-look,.042],[.134-look,.042]);
+  for(const side of [-1,1])path('#35526a',.023,[side*.05-look,-.128],[side*.046-look,-.08]);
+  c.restore();
+  poly(jersey,[-.214,-reach-.026],[.214,-reach-.026],[.153,-.031],[-.153,-.031]);
+  // The hard case turns with the shoulders, independently of the belt.
+  c.translate(-.17*pose.twist,0);
+  poly(dark,[-.215,-reach-.02],[.215,-reach-.02],[.195,.01],[-.195,.01]);
+  poly(ghost?mint:'#ff9d45',[-.184,-reach+.01],[.184,-reach+.01],[.161,-.05],[-.161,-.05]);
+  for(const side of [-1,1])path('#5a3737',.021,[side*.133,-reach+.05],[side*.124,-.074]);
+  for(let j=-1;j<2;j++)path('#fff0cb',.022,[-.032+j*.055,-reach*.48],[.023+j*.055,-reach*.68]);
+  path('#ff4a65',.036,[-.136,-.014],[.136,-.014]);c.restore()
  }
  const ghost=record&&mode==='running'?ghostAt(record,s.elapsed):null;
  if(ghost&&ghost.d>d-1.5&&ghost.d<d+77&&Math.hypot(ghost.d-d,ghost.x-s.x)>.58)bike(ghost.x,ghost.d,true);
