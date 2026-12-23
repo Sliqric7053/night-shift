@@ -33,7 +33,7 @@ test('unchanged contract and previous input tapes replay exactly',()=>{
     assert.deepEqual(readFileSync(file),readFileSync('tests/fixtures/ride/'+file));
   }
   for(const run of [clean,direct]) {
-    const prefix='tests/fixtures/ride/evidence/'+run.summary.route;
+    const prefix='tests/fixtures/ride/records/'+run.summary.route;
     assert.deepEqual(run.record,JSON.parse(readFileSync(prefix+'-ghost.json')));
     assert.deepEqual(run.tape,JSON.parse(readFileSync(prefix+'-inputs.json')).tape);
   }

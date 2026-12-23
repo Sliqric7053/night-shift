@@ -1,3 +1,5 @@
+import {guideForRoad} from './road-cue.mjs';
+import {projectedCue} from './projected-cue.mjs';
 import {createRaceAudio,normalizedBank} from './race-audio.mjs';
 import {createRouteHud} from './route-cues.mjs';
 import {paintRace} from './berlin-2d.mjs';
@@ -10,7 +12,7 @@ const budget=matchMedia('(pointer: coarse)').matches||innerWidth<760||
   (navigator.deviceMemory&&navigator.deviceMemory<4);
 let compatible=false,ctx2d=null,view=null,dirty=true;
 const keys=new Set(), touch=new Set();
-let state=newRun(), best=null;
+let state=newRun(), best=null, roadHint=null;
 let count=0,mode='loading',lastFrame=0,pulsePressed=false,recordGhost=null,shownFeedback='';
 const routeHud=createRouteHud($('guide'));
 const sound=createRaceAudio({button:$('sound'),lanes:LANES,gateCue,hapticAnchors:[$('start'),$('resume')]});
@@ -42,7 +44,7 @@ function renderView(dt){
  if(compatible){drawCompat();return}
  if(!view)return;
  try{
-  view.update(state,mode,dt,recordGhost);
+  view.update(state,mode,dt,recordGhost,mode==='running'?roadHint:null);
   view.render();
  }catch(error){console.warn('3D rendering stopped',error);showCompatibility('render')}
 }
@@ -52,8 +54,24 @@ async function load(){
  const ac=new AbortController();
  try{
   step('context');
-  const gl=canvas.getContext('webgl2',{alpha:false,antialias:!budget,depth:true,stencil:false,powerPreference:budget?'default':'high-performance'})
+  let gl=canvas.getContext('webgl2',{alpha:false,antialias:!budget,depth:true,stencil:false,powerPreference:budget?'default':'high-performance'})
     ||canvas.getContext('webgl2',{alpha:false,antialias:false});
+  // Four-sample antialiasing is exceptionally expensive on SwiftShader.
+  // A WebGL context's sample count is immutable. Swap only after an actual
+  // single-sample WebGL2 context is available and before attaching listeners.
+  let softwareEdges=false;
+  if(gl&&!budget&&gl.getContextAttributes()?.antialias){
+   const renderer=gl.getExtension('WEBGL_debug_renderer_info');
+   if(renderer&&/SwiftShader/i.test(gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL))){
+    const target=canvas.cloneNode(false);
+    const single=target.getContext('webgl2',{alpha:false,antialias:false,depth:true,stencil:false,powerPreference:'high-performance'});
+    if(single&&!single.isContextLost()&&single.getParameter(single.SAMPLES)===0){
+     const original=gl;
+     canvas.replaceWith(target);canvas=target;gl=single;softwareEdges=true;
+     original.getExtension('WEBGL_lose_context')?.loseContext()
+    }
+   }
+  }
   if(!gl){showCompatibility('no-webgl2')}
   else{
    canvas.addEventListener('webglcontextlost',event=>{
@@ -70,7 +88,11 @@ async function load(){
     view.update(state,'menu',0,null);
     const stats=await view.warm();
     if(ac.signal.aborted)return;
-    Object.assign(game.dataset,{renderer:'webgl2',quality:budget?'compact':'full',
+    if(softwareEdges){
+     $('local-note').textContent='Auto-pedal on · Adaptive 3D · Edge smoothing off';
+     $('local-note').title='WebGL2 uses software rendering here. Adaptive resolution stays on and single-sample edges reduce frame time.'
+    }
+    Object.assign(game.dataset,{renderer:'webgl2',quality:budget?'compact':softwareEdges?'software':'full',
      firstDraws:String(stats.calls),firstTriangles:String(stats.triangles),modelsMs:String(stats.modelsMs)});
    }
    await Promise.race([prepare(),deadline]);
@@ -82,40 +104,43 @@ async function load(){
  dirty=false;
 }
 function drawCompat(){
- if(ctx2d)paintRace(ctx2d,state,recordGhost,mode,reduced)
+ if(ctx2d)paintRace(ctx2d,state,recordGhost,mode,reduced,mode==='running'?roadHint:null)
 }
 function renderHud(){
  $('time').textContent=formatTime(state.elapsed);$('combo').textContent=state.combo;
  $('distance').textContent=Math.floor(state.d)+' / '+LENGTH+' M';$('progress').style.width=(state.d/LENGTH*100).toFixed(1)+'%';
  $('speed').textContent=Math.round(state.speed*3.6);$('speedfill').style.width=(state.speed/MAX_SPEED*100)+'%';
- const cue=gateCue(state),guide=$('guide');guide.hidden=!cue;
+ const cue=guideForRoad(gateCue(state),roadHint,state.d),guide=$('guide');guide.hidden=!cue;
  $('boost-label').textContent=state.boostLeft>0?'TURBO · '+state.boostLeft.toFixed(1)+'S':cue?.ready?'PULSE READY':'CRUISING';
  document.querySelector('.pulse-control').classList.toggle('held',!!cue?.ready);
  if(cue){
   const {gate:g,ready,guideLane,guideGap,safe,label,hint}=cue;
-  guide.dataset.lane=String(guideLane);guide.dataset.fork=String(g.express);
-  guide.classList.toggle('ready',ready);guide.classList.toggle('express',g.express&&!safe);
+  const fork=g.express&&!cue.avoid;
+  guide.dataset.lane=String(guideLane);guide.dataset.fork=String(fork);
+  guide.classList.toggle('ready',ready);guide.classList.toggle('express',fork&&!safe);
   $('gate-kind').textContent=label;
   $('gate-distance').textContent=Math.max(0,Math.round(guideGap))+' m';$('timing').textContent=hint;
   document.querySelectorAll('.lane-cues span').forEach((el,i)=>{
-   el.classList.toggle('target',g.express?(i===g.lane||i===g.safeLane):i===guideLane);
-   el.classList.toggle('express-lane',g.express&&i===g.lane);
-   el.classList.toggle('direct-lane',g.express&&i===g.safeLane);
+   el.classList.toggle('target',fork?(i===g.lane||i===g.safeLane):i===guideLane);
+   el.classList.toggle('express-lane',fork&&i===g.lane);
+   el.classList.toggle('direct-lane',fork&&i===g.safeLane);
   });
  }
  document.querySelectorAll('#gate-dots i').forEach((el,i)=>{el.className=i<state.gateIndex?'done':i===state.gateIndex?'now':''});
- routeHud(state,recordGhost);
- const feedback=state.feedbackLeft>0?state.feedback:'';if(feedback!==shownFeedback){$('feedback').textContent=feedback;shownFeedback=feedback;}
+ routeHud(state,recordGhost,cue?.avoid);
+ // A previous route instruction must not outlive a neutral obstacle warning.
+ const staleDirection=cue?.avoid?.action==='none'&&/\b(?:LEFT|RIGHT|HOLD|CROSS|STAY WIDE|LINE UP)\b/.test(state.feedback);
+ const feedback=state.feedbackLeft>0&&!staleDirection?state.feedback:'';if(feedback!==shownFeedback){$('feedback').textContent=feedback;shownFeedback=feedback;}
 }
 for(const g of GATES){const i=document.createElement('i');if(g.express)i.title='Express route';$('gate-dots').appendChild(i)}
-function resetInputs(){keys.clear();touch.clear();pulsePressed=false;document.querySelectorAll('[data-control]').forEach(x=>x.classList.remove('held'))}
+function resetInputs(){roadHint=null;keys.clear();touch.clear();pulsePressed=false;document.querySelectorAll('[data-control]').forEach(x=>x.classList.remove('held'))}
 function beginning(){
  if(mode==='loading')return;resetInputs();recordGhost=best;state=newRun();count=3;mode='countdown';
  $('menu').hidden=true;$('finish').hidden=true;$('paused').hidden=true;$('race').hidden=false;$('countdown').hidden=false;$('countdown').textContent='3';$('pause').disabled=true;shownFeedback='';hudBest();
  sound.wake();updateAudio();renderHud();canvas.focus?.();
 }
 function pause(){
- if(mode!=='running')return;mode='paused';resetInputs();$('paused').hidden=false;$('pause').disabled=true;updateAudio();
+ if(mode!=='running')return;const clearHint=!!roadHint;mode='paused';resetInputs();if(clearHint)renderView(0);$('paused').hidden=false;$('pause').disabled=true;updateAudio();
 }
 function resume(){if(mode!=='paused')return;mode='running';resetInputs();$('paused').hidden=true;$('pause').disabled=false;lastFrame=0;sound.wake();updateAudio();}
 function menu(){mode='menu';state=newRun();resetInputs();$('menu').hidden=false;$('race').hidden=true;$('paused').hidden=true;$('finish').hidden=true;$('countdown').hidden=true;$('pause').disabled=true;dirty=true;hudBest();updateAudio()}
@@ -154,6 +179,7 @@ function loop(now){
  if(mode==='running'){
  const steer=(keys.has('ArrowRight')||keys.has('KeyD')||touch.has('right')?1:0)-(keys.has('ArrowLeft')||keys.has('KeyA')||touch.has('left')?1:0),brake=keys.has('ArrowDown')||keys.has('KeyS')||touch.has('brake');
  let remain=dt,first=true;while(remain>0){const step=Math.min(.025,remain);tick(state,step,{steer,brake,pulse:first&&pulsePressed});first=false;remain-=step;}if(!first)pulsePressed=false;
+ roadHint=state.phase==='running'?projectedCue(state,{steer,brake}):null;
  if(state.phase==='finished')finish();else updateAudio(brake);
  }
  if(mode==='paused'||mode==='finished')return;

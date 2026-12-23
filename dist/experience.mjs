@@ -7,7 +7,7 @@ const $ = id => document.getElementById(id);
 const game = $('game'), race = $('race'), guide = $('guide'), boost = $('boost-label');
 const top = document.querySelector('.hud-top');
 const lanes = Array.from(guide.querySelectorAll('[data-lane]'));
-const laneNames = ['Left lane', 'Center lane', 'Right lane', 'Left or right'];
+const laneNames = ['Left lane', 'Center lane', 'Right lane', 'Left or right', 'Caution'];
 const gateRange = Math.max(1, ...GATES.map((gate, i) => gate.d - (GATES[i-1]?.d || 0)));
 let screen = 'loading', previous = '—', lastLane = -1, lastDistance = null;
 

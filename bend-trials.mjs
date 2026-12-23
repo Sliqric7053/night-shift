@@ -138,7 +138,7 @@ export function compareRoutes(){
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const output='evidence/';
+  const output='test-results/bend/';
   mkdirSync(output,{recursive:true});
   const save=(name,data,pretty=true)=>writeFileSync(output+name+'.json',JSON.stringify(data,null,pretty?2:0)+'\n');
   const cases={};

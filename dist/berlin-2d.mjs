@@ -1,3 +1,4 @@
+import {roadCue,ink,alpha} from './road-cue.mjs';
 import {exchange,scuffs} from './contact.mjs';
 import {drawForkSign} from './route-cues.mjs';
 // CPU-only projection. Keep the route and gate positions in metres even on
@@ -32,7 +33,7 @@ function sunset(w,h){
  c.fillStyle='#fbb27d';c.fillRect(.509*w-.03*h,.187*h,.06*h,.005*h);
  skyW=w;skyH=h;return img
 }
-export function paintRace(c,s,record,mode,reduced){
+export function paintRace(c,s,record,mode,reduced,hint=null){
  const {width:w,height:h}=c.canvas;
  if(!w||!h)return;
  if(!sky||w!==skyW||h!==skyH)sky=sunset(w,h);
@@ -121,6 +122,14 @@ export function paintRace(c,s,record,mode,reduced){
   }
  }
 
+ if(hint){
+  c.save();
+  roadCue(s,hint,(tone,x,d,X,D,u,t,U,T)=>{
+   c.globalAlpha=alpha[tone];
+   poly(ink[tone],project(x,0,d),project(X,0,D),project(u,0,t),project(U,0,T))
+  });
+  c.restore()
+ }
  for(const o of signals){
   const gap=o.d-d;if(gap<-3.45||gap>88)continue;
   const x=LANES[o.lane]||0,[X,Y,S]=project(x,0,o.d),color=o.express?amber:mint;
@@ -129,7 +138,7 @@ export function paintRace(c,s,record,mode,reduced){
    const points=[[-1.224,0],[-1.224,2.4],[-.914,2.78],[.914,2.78],[1.224,2.4],[1.224,0]].map(([a,b])=>project(x+a,b,o.d));
    path(dark,S*.267,...points);path(color,Math.max(1.7,S*.091),...points);
    if(gap>-.5)drawForkSign(c,o,...project(x,2.78,o.d));
-   if(gap<29&&gap>-.62)for(let k=1;k<=4;k++){
+   if(gap<29&&gap>-.62&&(!hint||o.d<hint.d))for(let k=1;k<=4;k++){
     const t=o.d-k*2.08;
     if(t>d-3.1)path(color,S*.108,project(x-.81,0,t-.47),project(x,0,t),project(x+.81,0,t-.47))
    }

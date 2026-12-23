@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#060d1b">
+  <meta name="description" content="A courier time trial through Berlin in 2096. Steer between the gates, time your pulse and race your own ghost.">
+  <title>Night Shift — Berlin 2096</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23060d1b' rx='8'/%3E%3Cpath d='M6 50L14 14H24L37 33L41 14H53L45 50H35L22 31L18 50Z' fill='%2375ffec'/%3E%3C/svg%3E">
+  <link rel="preload" href="./fonts/SpaceGrotesk-Bold.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="./fonts/BarlowCondensed-BoldItalic.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
+  <script type="module" src="./experience.mjs"></script>
+  <script type="module" src="./game.mjs"></script>
+</head>
+<body>
+<main id="game" aria-label="Night Shift racing game">
+  <svg class="symbols" aria-hidden="true" width="0" height="0" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrows" viewBox="0 0 38 24">
+      <path d="M1 1h8l10 11L9 23H1l10-11zm16 0h8l10 11-10 11h-8l10-11z" fill="currentColor"/>
+    </symbol>
+    <symbol id="bolt" viewBox="0 0 24 24">
+      <path d="M11 1h10l-8 9h8L5 23l4-10H3z" fill="currentColor"/>
+    </symbol>
+    <symbol id="flag" viewBox="0 0 28 24">
+      <path d="M5 23L10 1M9 5h16l-2.4 10H7" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M8 5h6l-1 5h5l-1 5h-5l1-5H8zm11 0h5l-1 5h-5z" fill="currentColor"/>
+    </symbol>
+    <symbol id="mark" viewBox="0 0 47 36">
+      <path d="M0 35 7 1h10l12 18 4-18h11l-7 34H27L15 17l-4 18Z" fill="currentColor"/>
+      <path d="M3 19h8l-1 4H2zm-1 7h8l-1 4H1z" fill="#060d1b"/>
+    </symbol>
+  </svg>
+
+  <canvas id="viewport" tabindex="-1" aria-label="Berlin bike course" aria-describedby="instructions"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+  <header class="hud-top">
+    <div class="brand">
+      <svg aria-hidden="true"><use href="#mark"/></svg>
+      <span>Berlin <b>2096</b></span>
+    </div>
+    <div class="hud-actions">
+      <button id="pause" class="icon-button" disabled aria-label="Pause race" aria-keyshortcuts="P Escape">Pause</button>
+      <button id="sound" class="icon-button" aria-pressed="false" aria-label="Enable sound">Sound off</button>
+    </div>
+  </header>
+
+  <div id="loading" class="overlay-loading" role="status">
+    <svg aria-hidden="true"><use href="#mark"/></svg>
+    <strong>Loading Signal District</strong>
+    <span class="load-line" aria-hidden="true"></span>
+  </div>
+
+  <section id="menu" class="menu" hidden aria-labelledby="title">
+    <div class="menu-card">
+      <div class="headline">
+        <p class="eyebrow"><span class="dash" aria-hidden="true"></span> Courier time trial</p>
+        <h1 id="title">
+          <span class="sr-only">Night Shift</span>
+          <!-- Original hand-drawn wordmark. Keep the two lines as one accessible heading. -->
+          <svg viewBox="0 0 386 168" aria-hidden="true" focusable="false">
+            <g transform="translate(36 1) skewX(-12)" fill="currentColor">
+              <path d="M0 80V0h24l28 39V0h23v80H52L23 40v40ZM82 0h24v80H82zM129 0h58v20h-50v40h27v-10h-17V33h40v33l-14 14h-60V16ZM194 0h24v29h25V0h24v80h-24V50h-25v30h-24zM274 0h74v21h-25v59h-24V21h-25z"/>
+              <g transform="translate(0 86)" fill="var(--aqua)">
+                <path d="M15 0h60v20H24v9h37l14 14v23L61 80H0V60h51V50H14L0 36V15ZM82 0h24v29h25V0h24v80h-24V50h-25v30H82zM162 0h24v80h-24zM193 0h73v20h-49v12h40v20h-40v28h-24zM273 0h75v21h-25v59h-24V21h-26z"/>
+                <path d="M331 60h7v20h-7zm12 0h5v20h-5z" fill="var(--amber)"/>
+              </g>
+            </g>
+          </svg>
+        </h1>
+        <div class="route">
+          <strong>Signal District</strong>
+          <span id="route-length">960 m</span>
+          <span id="gate-total">15 gates</span>
+        </div>
+      </div>
+      <div class="launch">
+        <div class="record-line" id="record-line" hidden>
+          <svg aria-hidden="true"><use href="#flag"/></svg> Your ghost <strong id="menu-best">—</strong>
+        </div>
+        <p class="intro" id="instructions">
+          <span class="keyboard">Steer into the lit lane. Press <b>Space</b> when you see <b>NOW</b> to boost.</span>
+          <span class="touch">Hold an arrow to steer into the lit lane. Tap <b>Pulse</b> when you see <b>NOW</b> to boost.</span>
+        </p>
+        <button id="start" class="primary" aria-keyshortcuts="Enter">
+          <svg aria-hidden="true"><use href="#arrows"/></svg>
+          <span id="start-text">Start run</span>
+          <kbd class="keyboard" aria-hidden="true">Enter</kbd>
+        </button>
+        <div class="keys keyboard" role="group" aria-label="Keyboard controls">
+          <span><kbd>A</kbd><kbd>D</kbd> Steer</span><span><kbd>Space</kbd> Pulse</span><span><kbd>↓</kbd> Brake</span>
+        </div>
+        <p class="fine" id="local-note">Auto-pedal is on. Race your best time here.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="race" class="race" hidden aria-label="Race dashboard">
+    <div class="race-metrics">
+      <div class="metric clock">
+        <small>Time</small>
+        <strong id="time" role="timer">0:00.00</strong>
+      </div>
+      <div class="metric personal"><small>Best</small> <strong id="best">—</strong></div>
+      <div class="metric combo"><small>Combo</small><strong><span id="combo">0</span>×</strong></div>
+    </div>
+    <div class="route-progress">
+      <div class="route-label">
+        <span class="district-name">Signal District</span>
+        <span id="gate-gap" hidden aria-hidden="true"><span class="gap-gate"></span><strong></strong><span class="gap-side"></span></span>
+        <span id="distance">0 / 960 M</span>
+      </div>
+      <span id="gate-summary" class="sr-only" role="status" aria-atomic="true"></span>
+      <div class="bar" aria-hidden="true"><span id="progress"></span></div>
+      <div class="gate-dots" id="gate-dots" aria-hidden="true"></div>
+    </div>
+    <div class="start-cue">
+      <div id="countdown" class="countdown" hidden role="status" aria-atomic="true"></div>
+      <div class="opening"><small>First gate</small><strong id="first-lane">Center lane</strong><small>Wait for NOW</small></div>
+    </div>
+    <div class="guide" id="guide">
+      <div class="gate-face">
+        <div class="gate-type">
+          <small id="gate-kind">Next pulse</small>
+          <strong id="gate-distance">52 m</strong>
+        </div>
+        <div class="steer">
+          <div class="lane-cues" aria-hidden="true">
+            <span data-lane="0"></span><span data-lane="1"></span><span data-lane="2"></span>
+          </div>
+          <strong class="gate-call" aria-live="polite" aria-atomic="true">
+            <span id="target-lane">Center lane</span>
+            <span class="now"><span class="keyboard">Space</span><span class="touch">Pulse</span> now</span>
+          </strong>
+        </div>
+      </div>
+      <div class="gate-meter" aria-hidden="true"></div>
+      <div id="timing" class="sr-only">Line up with the illuminated lane</div>
+    </div>
+    <div class="last-leg" id="last-leg"><svg aria-hidden="true"><use href="#flag"/></svg> Finish ahead</div>
+    <div class="flash" id="feedback" aria-live="polite" aria-atomic="true"></div>
+    <div class="speed">
+      <div class="velocity"><strong id="speed">0</strong><small>km/h</small></div>
+      <div class="speed-track" aria-hidden="true"><span id="speedfill"></span></div>
+      <p id="boost-label">Auto-pedal</p>
+    </div>
+    <div class="mobile-controls" role="group" aria-label="Touch controls">
+      <div>
+        <button data-control="left" aria-label="Steer left" aria-keyshortcuts="ArrowLeft A"><svg aria-hidden="true"><use href="#arrows"/></svg></button>
+        <button data-control="right" aria-label="Steer right" aria-keyshortcuts="ArrowRight D"><svg aria-hidden="true"><use href="#arrows"/></svg></button>
+      </div>
+      <div>
+        <button data-control="brake" aria-label="Brake" aria-keyshortcuts="ArrowDown S"><i aria-hidden="true"></i>Brake</button>
+        <button data-control="pulse" class="pulse-control" aria-keyshortcuts="Space" aria-label="Pulse boost"><svg aria-hidden="true"><use href="#bolt"/></svg>Pulse</button>
+      </div>
+    </div>
+    <div class="race-help keys keyboard">
+      <span><kbd>←</kbd><kbd>→</kbd> Steer</span><span><kbd>↓</kbd> Brake</span><span><kbd>Space</kbd> Pulse</span><span><kbd>P</kbd> Pause</span>
+    </div>
+  </section>
+
+  <section id="paused" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="pause-title">
+    <div class="panel">
+      <p class="eyebrow"><span class="dash" aria-hidden="true"></span> Signal District</p>
+      <h2 id="pause-title">Paused</h2>
+      <div class="tips">
+        <p class="keyboard"><b>A / D</b> or <b>← / →</b> to steer. Hold <b>↓</b> to brake.</p>
+        <p class="touch">Hold an arrow to steer. Hold <b>Brake</b> to slow down.</p>
+        <p>Line up with the gate. <span class="keyboard">Press <b>Space</b></span><span class="touch">Tap <b>Pulse</b></span> at <b>NOW</b> to boost. Aim close to the gate for a perfect pulse.</p>
+        <p><b class="express-copy">Bolt</b> gives a longer boost. Cross to the other side. At the arrow, hold your lane. Avoid blocks.</p>
+      </div>
+      <div class="dialog-actions">
+        <button id="resume" class="primary" aria-keyshortcuts="P Escape"><svg aria-hidden="true"><use href="#arrows"/></svg>Resume</button>
+        <button id="restart" class="secondary">Restart run</button>
+        <button id="return-menu" class="secondary">Main menu</button>
+      </div>
+    </div>
+  </section>
+  <section id="finish" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="result-head" aria-describedby="result-time result-ghost">
+    <div class="panel result">
+      <p class="eyebrow"><svg aria-hidden="true"><use href="#flag"/></svg> <span id="result-label">Delivery complete</span></p>
+      <h2 id="result-head">Finished</h2>
+      <div class="result-duration">
+        <strong id="result-time">0:00.00</strong>
+        <div id="comparison" hidden><small>Ghost</small><strong id="prior-time"></strong></div>
+      </div>
+      <p id="result-ghost"></p>
+      <div class="result-grid">
+        <div><small>Perfect pulses</small><strong id="result-perfect">0</strong></div>
+        <div><small>Express gates</small><strong id="result-express">0</strong></div>
+        <div><small>Best combo</small><strong><span id="result-combo">0</span>×</strong></div>
+        <div><small>Collisions</small><strong id="result-bumps">0</strong></div>
+      </div>
+      <div class="dialog-actions">
+        <button id="again" class="primary" aria-keyshortcuts="Enter"><svg aria-hidden="true"><use href="#arrows"/></svg>Race your ghost</button>
+        <button id="finish-menu" class="secondary">Main menu</button>
+      </div>
+    </div>
+  </section>
+  <div class="version" hidden></div>
+  <noscript>Night Shift needs JavaScript to run.</noscript>
+</main>
+</body>
+</html>

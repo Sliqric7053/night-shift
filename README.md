@@ -1,14 +1,51 @@
-# Night Shift — Berlin 2096 (v3)
+# Night Shift — Berlin 2096 (v4)
 
-[**Play Night Shift**](https://sliqric7053.github.io/night-shift/)
+Ride a 960 m courier time trial through a futuristic Berlin. The bike pedals automatically. Steer into a lit gate and pulse when **NOW** appears. A well-timed pulse near the center of the opening earns the strongest boost.
 
-An original 960 m browser courier time trial through a futuristic Berlin. A/D or arrows steer, Space triggers a pulse at the next aligned gate, Down brakes; P pauses. Touch controls and optional, separately enabled sound/haptics are included. Direct gates reward a steady line; express gates reward precise boosts and crossovers. Completed runs record a validated local ghost; the updated presentation retains `night-shift-v2-best`, leaving existing records intact. No cloud model, remote audio, leaderboard or external runtime assets.
+## Play locally
 
-## Art and architecture
-- Original Blender scene `source/night-shift.blend` plus export workflow `source/export-assets.py` (Blender 4.3.2). Three GLBs for modular original Berlin-inspired city, animated courier and distant skyline. Three.js 0.180.0 vendored under MIT license; Space Grotesk and Barlow Condensed fonts include their OFL licenses.
-- Browser-local WebGL2 scene with dynamic asset loading, failure/context-loss fallback and explicitly labeled Canvas 2D route rendering. Keyboard and touch use the same fixed-step race model.
-- `dist/race-core.mjs` owns race state, input, ghost validation and route decisions; `dist/contact.mjs` translates measured clearance and rider loading into presentation; `dist/route-cues.mjs` renders choice and actual 54m split and cumulative gate-gap feedback; `dist/berlin*.mjs` and `dist/route.mjs` render geometry and route; `dist/experience*.mjs` own display; `dist/race-audio.mjs` synthesizes optional sound and haptics, off by default.
-- Serve `dist/` locally or open the GitHub Pages deployment. Pure logic/geometry/display tests: `node --test *.test.mjs checks/*.test.mjs`. The route-cues pixel checks use optional `@napi-rs/canvas` in the QA environment. The isolated `tests/fixtures/` contain synthetic race records and baseline code only; they are not included in the deployed artifact.
+Serve the static game from the repository root with Python 3.
 
-## Verification
-The second Gauntlet round adds independent rider motion, measured clear/graze/hit feedback, and clearer compact HUD/ghost comparisons without changing course scoring. The game was verified in software WebGL2 and 2D compatibility, not qualified on a physical GPU/phone. Independent blind comparisons are scoped to component evidence, not a claim that the external downhill reference quality bar has been reached.
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory dist
+```
+
+Open [the local game](http://127.0.0.1:8000/). There is no build step. WebGL2 renders the 3D course. A labeled Canvas 2D view keeps the time trial playable when WebGL2 is unavailable.
+
+| Action | Keyboard |
+| --- | --- |
+| Start or race again | Enter |
+| Steer | A / D or left / right arrow |
+| Brake | S or down arrow |
+| Pulse | Space |
+| Pause or resume | P or Escape |
+
+Touch controls are also available. Sound and supported haptics start off and can be enabled separately.
+
+## Reading the road
+
+The arrow marks a direct line. The bolt gives a longer boost and requires a later transfer. At the second fork, hold left through the central barrier before crossing right on the express route. The direct route stays right.
+
+Version 4 adds road markings for projected conflicts. A stripe marks a line to hold. Hatching marks the blocked strip. A lateral chevron points toward a tested correction, and paired brake marks suggest braking while steering. The forecast changes with steering, braking, speed and bank. When the current line leads to a block and no correction has been established, **Caution** and **Watch block** replace the earlier route direction. Only the actual passage determines clearance, contact and speed loss.
+
+The comparison at a gate uses elapsed time from the start. **Last 54 m** compares the local fork interval against the recorded ghost. The course and scoring stay compatible with prior best runs under the local storage key `night-shift-v2-best`. Records are local to the current browser and origin.
+
+## Tests and replay
+
+Run from the repository root with Node.js 24. All race inputs and comparison files live in `tests/fixtures/`. The core tests run offline with Node alone. Two drawing checks use the optional `@napi-rs/canvas` package (tested with 0.1.100). Six browser checks use Playwright (tested with 1.62.1) and Chromium. Node reports these optional checks as skipped when their dependencies are absent. To run the browser checks, install Playwright and its Chromium build, or set `TEST_CHROMIUM` to the path of your Chromium executable with Playwright installed.
+
+```sh
+node --test *.test.mjs checks/*.test.mjs
+node analyze.mjs
+node bend-trials.mjs
+```
+
+The browser checks replay the same three synthetic rides in software WebGL2 and in the 2D fallback. Each compares 30 steps around the 520 m block with a previous entry point. A controlled clock drives the actual keyboard event handlers. The test reads the game state through an observer added in memory and serves only local files. It checks both visible and announced guidance, the timing of each warning and the eventual collision feedback.
+
+The replay commands write synthetic results to the ignored `test-results/` directory. The tests compare held-input forecasts, corrections, pavement geometry, collision outcomes, scores, audio events and saved samples. A release check validates every file in `dist/` against `RUNTIME-SHA256SUMS`. Scripted replay cannot measure human reaction time or certify performance on a phone or GPU.
+
+## Source and licenses
+
+Only `dist/` is needed to serve the game. `race-core.mjs` advances the simulation at 120 Hz. `projected-cue.mjs` forecasts a crossing using that same simulation. `road-cue.mjs` supplies pavement geometry to both views. `route-cues.mjs` handles route choices and the split comparison. The renderer can use single-sample edges on detected SwiftShader contexts.
+
+The editable Blender scene is `source/night-shift.blend`. The Blender 4.3.2 export script `source/export-assets.py` rebuilds the scene and three GLB assets, overwriting the existing files. The runtime includes [Three.js under MIT](dist/vendor/three/LICENSE) and the OFL licenses for [Space Grotesk](dist/fonts/SpaceGrotesk-OFL.txt) and [Barlow Condensed](dist/fonts/BarlowCondensed-OFL.txt).

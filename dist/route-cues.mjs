@@ -36,7 +36,7 @@ function ghostSplit(record, gate) {
   return readable.get(record) ? splitAt(record.samples, gate) : null;
 }
 
-export function routeSignal(s, ghost) {
+export function routeSignal(s, ghost, avoid) {
   if (s.phase !== 'running') return null;
   for (let i=0; i<forks.length; i++) {
     const gate = forks[i];
@@ -56,8 +56,15 @@ export function routeSignal(s, ghost) {
       const bump = s.feedbackLeft > 0 && s.feedback.startsWith('BUMP');
       const beforeBlock = gate.d===BEND.gate && !s.bend?.pass && s.d<BEND.barrier;
       const hold = s.x>=CLEARANCE ? 'HOLD RIGHT' : 'HOLD LEFT · THEN RIGHT';
-      const detail = bump ? 'BUMP · SPEED LOST' : choice === 'express' ?
+      let detail = bump ? 'BUMP · SPEED LOST' : choice === 'express' ?
         (beforeBlock ? hold : 'TURBO · EXIT '+line) : choice === 'direct' ? 'HOLD '+line : 'KEEP RIDING';
+      // Keep the route name and measured splits. An immediate, conflicting
+      // exit instruction yields to the road cue until the block is behind.
+      if (!bump && avoid && choice !== 'missed') {
+        const direction = avoid.side < 0 ? 'LEFT' : 'RIGHT';
+        if (!avoid.side) detail = 'BLOCK AHEAD';
+        else if (!detail.split(' · THEN ')[0].endsWith(direction)) detail = 'DODGE '+direction;
+      }
       return {phase:'choice', gateId:gate.id, choice, title:name, detail, bump,
         text:name+' · '+detail};
     }
@@ -271,9 +278,9 @@ export function createRouteHud(guide) {
   guide.append(board,announcement);
   const updateGap=createGapReadout();
   let lastText='';
-  return function updateRouteHud(state,ghost){
+  return function updateRouteHud(state,ghost,avoid){
     updateGap(state,ghost);
-    const signal=routeSignal(state,ghost);
+    const signal=routeSignal(state,ghost,avoid);
     const message=signal?.text||'';
     if (message===lastText) return;
     lastText=announcement.textContent=message;

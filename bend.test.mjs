@@ -12,10 +12,10 @@ const runs=Object.fromEntries(Object.entries(tapes).map(([n,t])=>[n,play(t,{trac
 const near=(actual,expected,epsilon=1e-9)=>assert.ok(Math.abs(actual-expected)<epsilon,actual+' != '+expected);
 const at=(name,step)=>runs[name].frames.find(f=>f.step===step);
 
-test('release gates, timing constants, storage and entry logic are untouched',()=>{
+test('release gates, timing constants, storage and experience math are untouched',()=>{
   for(const key of ['GATES','HAZARDS','LANES','GATE_MARKERS','LENGTH','SPLITS','HZ','MAX_SPEED'])
     assert.deepEqual(core[key],parent[key]);
-  for(const file of ['game.mjs','experience.mjs','experience-math.mjs'])
+  for(const file of ['experience-math.mjs'])
     assert.deepEqual(readFileSync('dist/'+file),readFileSync('./tests/fixtures/v2/dist/'+file));
   assert.ok(parent.validRecord(ghost)&&core.validRecord(ghost));
   assert.equal(BEND.barrier-BEND.gate,24);

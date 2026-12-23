@@ -1,0 +1,708 @@
+/* Night Shift / Berlin 2096. The HUD stays at CSS resolution even when
+   the 3D rendering budget changes. Colors are echoed by text and shapes. */
+@font-face {
+  font-family: "Space Grotesk"; font-style: normal; font-weight: 400;
+  font-display: swap; src: url("./fonts/SpaceGrotesk-Regular.woff") format("woff");
+}
+@font-face {
+  font-family: "Space Grotesk"; font-style: normal; font-weight: 700;
+  font-display: swap; src: url("./fonts/SpaceGrotesk-Bold.woff") format("woff");
+}
+@font-face {
+  font-family: "Barlow Condensed"; font-style: italic; font-weight: 700;
+  font-display: swap; src: url("./fonts/BarlowCondensed-BoldItalic.woff") format("woff");
+}
+:root {
+  color-scheme: dark;
+  --paper: #f2faff; --aqua: #73ffeb; --amber: #ffbd62; --ink: #050d19;
+  --soft: #c3d6e5; --line: #b6d6ee47; --plate: #061324f2;
+  --type: "Space Grotesk", system-ui, sans-serif;
+  --race: "Barlow Condensed", Impact, "Arial Narrow", sans-serif;
+  --margin: clamp(18px, 3.2vw, 56px);
+  --left: max(var(--margin), env(safe-area-inset-left));
+  --right: max(var(--margin), env(safe-area-inset-right));
+  --top: max(clamp(16px, 3.3vh, 36px), env(safe-area-inset-top));
+  --bottom: max(clamp(20px, 4.2vh, 54px), env(safe-area-inset-bottom));
+  font: 400 16px/1.35 var(--type);
+  font-variant-numeric: tabular-nums;
+  -webkit-text-size-adjust: 100%;
+}
+* { box-sizing: border-box }
+[hidden], .touch { display: none !important }
+html, body { margin: 0; height: 100%; background: var(--ink); color: var(--paper); overflow: hidden }
+h1, h2, p { margin: 0 }
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .55em;
+  cursor: pointer; margin: 0; padding: 0; border: 0; border-radius: 0;
+  color: inherit; background: none; font: inherit; font-weight: 700;
+  text-transform: uppercase; touch-action: manipulation;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  transition: background-color .15s, color .15s, transform .15s;
+}
+button:focus-visible { outline: 3px solid var(--amber); outline-offset: 3px }
+button:active { transform: translateY(2px) }
+button:disabled { visibility: hidden }
+svg { display: block; width: 1.4em; height: 1.4em; flex: none; pointer-events: none }
+.symbols, .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+main {
+  position: relative; isolation: isolate; overflow: hidden; width: 100%; height: 100%;
+  height: 100dvh; background: #070e20;
+}
+#viewport, .vignette, .race, .menu, .modal, .overlay-loading { position: absolute; inset: 0 }
+#viewport { width: 100%; height: 100%; touch-action: none; display: block; outline: none }
+.vignette {
+  pointer-events: none;
+  background: linear-gradient(180deg,#030816b8,transparent 23%,transparent 73%,#02081782),
+              radial-gradient(ellipse at 50% 49%,transparent 55%,#01081763);
+}
+.hud-top {
+  position: absolute; z-index: 3; left: var(--left); right: var(--right); top: var(--top);
+  display: flex; justify-content: space-between; align-items: center; pointer-events: none;
+}
+.brand, .hud-actions { display: flex; align-items: center }
+.brand { gap: 12px; font-size: 15px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase }
+.brand svg { width: 40px; height: 32px; color: var(--aqua) }
+.brand b { color: var(--aqua); letter-spacing: .08em }
+.hud-actions { gap: 9px; pointer-events: auto }
+.icon-button, .secondary {
+  background: #061123de; color: var(--paper); font-size: 12px; letter-spacing: .06em;
+  border: 1px solid var(--line); min-height: 46px; min-width: 46px; padding: 0 16px; border-radius: 5px;
+}
+.icon-button::before { content: ""; display: block; width: 20px; height: 20px; background: currentColor }
+#sound::before {
+  mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M1 8h5l6-5v18l-6-5H1Z'/%3E%3Cpath d='m16 9 6 6m0-6-6 6' stroke='black' stroke-width='2'/%3E%3C/svg%3E");
+}
+#sound[aria-pressed=true] { color: var(--aqua) }
+#sound[aria-pressed=true]::before {
+  mask: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M1 8h5l6-5v18l-6-5H1Z'/%3E%3Cpath d='M15 7q6 5 0 10m3-13q9 8 0 16' fill='none' stroke='black' stroke-width='2'/%3E%3C/svg%3E");
+}
+#pause::before { width: 13px; height: 16px; background: linear-gradient(90deg,currentColor 36%,transparent 36% 64%,currentColor 64%) }
+#game:is([data-screen="race"], [data-screen="countdown"]) .brand { visibility: hidden }
+#game:is([data-screen="paused"], [data-screen="finish"], [data-screen="loading"]) .hud-top { display: none }
+#game:not([data-screen="race"]):not([data-screen="countdown"]) #pause { display: none }
+.overlay-loading {
+  z-index: 5; display: grid; place-content: center; justify-items: center; gap: 15px;
+  padding: 22px; background: radial-gradient(ellipse at center,#11253d,#040918 73%);
+  color: var(--soft); text-align: center;
+}
+.overlay-loading svg { width: 84px; height: 62px; color: var(--aqua) }
+.overlay-loading strong { color: var(--paper); font-size: 15px; text-transform: uppercase; letter-spacing: .13em }
+.load-line { width: 160px; height: 3px; background: #324658; overflow: hidden }
+.load-line::after { content: ""; display: block; background: var(--aqua); width: 34%; height: 100%; animation: load 1.15s ease-in-out infinite alternate }
+@keyframes load { from { transform: translateX(0) } to { transform: translateX(193%) } }
+
+/* Start and finish share the same left edge. Keep the rider visible. */
+.menu, .modal {
+  overflow: auto; overscroll-behavior: contain; display: grid; align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  padding: max(86px, calc(var(--top) + 60px)) var(--right) var(--bottom) max(var(--left), 6.4vw);
+  background: linear-gradient(90deg,#030918fa 0%,#030b1aee 19%,#030a19d6 34%,#030a1926 51%,transparent 70%);
+}
+.menu-card, .panel {
+  width: min(35vw,452px); min-width: 320px; position: relative;
+  animation: arrive .32s cubic-bezier(.15,.83,.3,1) both;
+}
+@keyframes arrive {
+  from { opacity: 0; transform: translateX(-22px) }
+  to { opacity: 1; transform: none }
+}
+.eyebrow {
+  display: flex; align-items: center; gap: 12px; margin-bottom: clamp(10px,2vh,22px);
+  color: var(--amber); font-weight: 700; font-size: 13px; line-height: 1.1;
+  text-transform: uppercase; letter-spacing: .17em;
+}
+.dash {
+  display: inline-block; width: 26px; height: 11px; transform: skewX(-24deg); margin-left: 2px;
+  background: repeating-linear-gradient(90deg, currentColor 0 6px,transparent 6px 10px);
+}
+h1 { width: min(100%,65vh); margin: 0 0 clamp(16px,3.8vh,38px) -2px }
+h1 svg { width: 100%; height: auto; filter: drop-shadow(0 4px 0 #173247) }
+.route {
+  display: flex; align-items: center; gap: .7em; color: var(--soft);
+  font-size: clamp(13px,1.14vw,16px); font-weight: 700; white-space: nowrap;
+}
+.route strong { font-size: 1.36em; letter-spacing: -.025em; color: var(--paper) }
+.route span::before { content: "/"; padding-right: .7em; color: var(--aqua) }
+.record-line {
+  display: flex; gap: 8px; align-items: center; color: var(--aqua);
+  font-size: 13px; text-transform: uppercase; font-weight: 700; letter-spacing: .08em;
+  margin-top: clamp(6px,1.4vh,14px);
+}
+.record-line strong { color: var(--paper); font-size: 17px; letter-spacing: .015em }
+.intro {
+  margin: clamp(10px,1.8vh,17px) 0 clamp(18px,3.4vh,30px);
+  max-width: 40ch; line-height: 1.5; font-size: clamp(15px,1.25vw,18px); color: #d3e2ef;
+}
+.intro b, .tips b { color: var(--aqua) }
+.primary {
+  --btn: var(--aqua); position: relative; isolation:isolate; justify-content: flex-start;
+  display: flex; width: 100%; min-height: clamp(54px,8.2vh,70px); gap: 14px;
+  color: var(--ink); font-size: clamp(17px,1.4vw,21px); letter-spacing: .045em;
+  padding: 0 clamp(16px,2vw,26px); text-align: left;
+}
+.primary::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: var(--btn);
+  clip-path: polygon(0 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%);
+}
+.primary svg { width: 1.6em; height: 1.2em; transition: transform .2s }
+.keys { display: flex; align-items: center; flex-wrap: wrap; gap: clamp(14px,1.6vw,22px); font-size: 13px; color: var(--soft); font-weight: 700 }
+.menu .keys { margin-top: clamp(12px,2.4vh,22px) }
+.keys span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap }
+kbd {
+  display: inline-grid; place-items: center; min-width: 25px; padding: 2px 6px;
+  height: 24px; font: 700 12px/1 var(--type); text-transform: uppercase;
+  border: 1px solid #7291a7; border-bottom-width: 2px; border-radius: 4px; background: #112335; color: var(--paper);
+}
+.primary kbd { color: inherit; margin-left: auto; border-color: #155856b0; background: transparent; letter-spacing: .04em }
+.fine, .compat-notice { margin-top: 12px; font-size: 13px; color: var(--soft) }
+.compat-notice { color: var(--amber) }
+@media (hover:hover) {
+  .primary:hover { --btn: #c2fff6 }
+  .primary:hover svg { transform: translateX(4px) }
+  .icon-button:hover, .secondary:hover { background-color: #173a50; color: var(--aqua); border-color: var(--aqua) }
+}
+
+/* Time and controls take the corners. The gate call and its meter occupy
+   one fixed strip high above the road, even as the lane and timing change. */
+.race {
+  --route-y: var(--top);
+  --guide-y: calc(var(--top) + 56px);
+  --call-y: calc(var(--guide-y) + 94px);
+  --control-h: 70px;
+  pointer-events: none;
+}
+.race-metrics {
+  position: absolute; top: var(--top); left: var(--left); display: grid;
+  grid-template-areas: "time combo" "best combo"; align-items: center;
+  column-gap: 22px; border-radius: 0 5px 5px 0; background: linear-gradient(90deg, #040d1ce8, #061328d4 90%, #061328b8);
+  padding: 8px 26px 10px 14px; border-left: 3px solid var(--aqua);
+  text-shadow: 0 2px 6px var(--ink);
+}
+.metric small, .speed small, .route-label, .gate-type small, .result-grid small, #comparison small {
+  color: var(--soft); font-size: 11px; font-weight: 700; line-height: 1.2;
+  text-transform: uppercase; letter-spacing: .12em;
+}
+.clock { grid-area: time }
+.clock small { display: block; color: var(--aqua) }
+.clock strong, .combo strong, .speed strong, .gate-face strong, .result-grid strong,
+#result-time, .panel h2, .countdown, .flash, .last-leg {
+  font: italic 700 var(--display-size,32px)/1 var(--race);
+  font-variant-numeric: tabular-nums; letter-spacing: .006em; text-transform: uppercase;
+}
+.clock strong { --display-size: clamp(40px,3.8vw,60px); display: inline-block; min-width: 2.92em }
+.personal { grid-area: best; display: flex; align-items: baseline; gap: .55em; margin-top: 5px }
+.personal strong { font-size: 15px; letter-spacing: .02em }
+.combo { grid-area: combo; display: grid; justify-items: center; gap: 5px; padding-left: 19px; border-left: 1px solid var(--line) }
+.combo strong { --display-size: 36px; color: var(--aqua) }
+.route-progress, .guide, .last-leg, .flash {
+  position: absolute; left: 50%; transform: translateX(-50%);
+}
+.route-progress { top: var(--route-y); width: min(32vw,440px); text-shadow: 0 1px 5px #000 }
+.route-label { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; white-space: nowrap }
+#distance { color: var(--paper); letter-spacing: .05em; font-size: 13px }
+.bar { height: 4px; background-color: #476074; margin-top: 8px; position: relative; box-shadow: 0 0 0 1px #0003 }
+.bar span { display: block; width: 0; height: 100%; background: var(--aqua); position: relative }
+.bar span::after { content: ""; position: absolute; right: -2px; top: -3px; width: 4px; height: 10px; background: white; box-shadow: 0 0 10px var(--aqua) }
+.gate-dots { display: flex; justify-content: space-between; margin: 6px 5% 0 }
+.gate-dots i { display: block; height: 4px; width: 4px; background: #7d96ac; transform: skewX(-18deg) }
+.gate-dots i[title] { background: var(--amber); width: 9px }
+.gate-dots .now { background: var(--paper); outline: 1px solid white; box-shadow: 0 0 7px var(--aqua) }
+.gate-dots .done { background: var(--aqua) }
+.guide, .last-leg {
+  --accent: var(--aqua);
+  top: var(--guide-y); color: var(--paper);
+  background: var(--plate); border: 1px solid #b1e2fd4d; border-radius: 6px;
+  box-shadow: 0 5px 16px #0208143b;
+}
+.guide { width: 256px; padding: 10px 15px 11px }
+.guide.express { --accent: var(--amber) }
+.gate-face { display: grid; grid-template-columns: 39% 61%; align-items: center; text-align: center }
+.gate-type { display: grid; justify-items: start; gap: 3px }
+.gate-type small { color: var(--accent); font-size: 10px; letter-spacing: .065em; white-space: nowrap }
+.gate-type strong { --display-size: 27px; padding-right: 3px }
+.steer { display: grid; justify-items: stretch; gap: 5px; border-left: 1px solid var(--line); padding-left: 12px }
+.lane-cues { display: flex; align-items: center; justify-content: center; gap: 5px }
+.lane-cues span { position: relative; width: 30%; height: 7px; transform: skewX(-14deg); background: #486176 }
+.lane-cues .target { background: var(--accent) }
+.lane-cues .target::after {
+  content: ""; position: absolute; bottom: -3px; left: calc(50% - 3px);
+  width: 6px; height: 6px; background: var(--accent); transform: rotate(45deg);
+}
+.steer .gate-call { --display-size: 25px; color: var(--accent); white-space: nowrap }
+.now, .ready #target-lane { display: none }
+.ready .now { display: inline }
+.gate-meter { position: relative; overflow: hidden; height: 4px; margin-top: 8px; background: #405366 }
+.gate-meter::before {
+  content: ""; display: block; height: 100%; background-color: var(--accent);
+  transform: scaleX(var(--approach,0)); transform-origin: left center;
+}
+.guide.ready { border-color: var(--accent); background: var(--accent); color: var(--ink); box-shadow: 0 0 22px #38d7d658 }
+.ready .gate-type small, .ready .gate-call { color: var(--ink) }
+.ready .steer { border-color: #0b2d436b }
+.ready .lane-cues span, .ready .gate-meter { background: #10283755 }
+.ready .lane-cues .target, .ready .lane-cues .target::after, .ready .gate-meter::before { background: var(--ink) }
+.last-leg { display: none; align-items: center; font-size: 24px; padding: 9px 16px; gap: 10px; white-space: nowrap }
+.last-leg svg { color: var(--amber) }
+#guide[hidden] + .last-leg { display: flex }
+.flash {
+  --display-size: clamp(20px,2vw,29px); top: var(--call-y);
+  width: max-content; max-width: 91%; text-align: center; line-height: 1.05;
+  padding: 6px 15px 8px; color: var(--amber); background: #061324eb;
+  border-radius: 4px; letter-spacing: .025em; text-wrap: balance;
+}
+.flash:empty, .race:has(.ready:not([hidden])) .flash[data-tone=advice] { display: none }
+.flash[data-tone="success"] { color: var(--aqua) }
+.speed {
+  position: absolute; left: var(--left); bottom: var(--bottom);
+  width: 164px; border-radius: 5px; color: var(--paper); text-shadow: 0 2px 6px var(--ink);
+  background: linear-gradient(90deg,#030a19e6,#030a19d9 88%,#030a19bc); padding: 4px 12px 12px;
+}
+.velocity { display: flex; align-items: baseline; gap: 8px; white-space: nowrap }
+.speed strong { --display-size: 68px }
+.speed small { font-size: 13px }
+.speed-track {
+  margin: 8px 0 0 2px; height: 9px; transform: skewX(-18deg); background: #506887;
+  mask: repeating-linear-gradient(90deg,#000 0 calc(10% - 3px),transparent calc(10% - 3px) 10%);
+}
+.speed-track span { display: block; height: 100%; width: 0; background: var(--aqua) }
+.speed:has(#boost-label:not([hidden])) .speed-track span { background: var(--amber) }
+#boost-label {
+  position: absolute; top: -19px; left: 14px; font-size: 14px; letter-spacing: .06em; font-weight: 700;
+  color: var(--amber); white-space: nowrap; background: #061224df; padding: 2px 5px;
+}
+.race-help { position: absolute; right: var(--right); bottom: var(--bottom); padding: 9px 14px; background: #061122d9; border-radius: 5px }
+.mobile-controls { display: none }
+.start-cue {
+  position: absolute; display: none; align-items: center; gap: .8em; top: var(--guide-y);
+  left: 50%; transform: translateX(-50%); text-shadow: 0 2px 6px var(--ink);
+  padding: 1px 18px 6px; background: linear-gradient(90deg,transparent,#040e1ee6 19% 81%,transparent);
+}
+.countdown {
+  --display-size: clamp(72px,11vh,116px); min-width: .54em; text-align: center;
+  text-shadow: 0 3px 0 #08776f,0 5px 16px #000; color: var(--aqua);
+  animation: count-in .24s ease-out;
+}
+.opening { display: grid; gap: 2px; white-space: nowrap; text-transform: uppercase; border-left: 1px solid var(--line); padding-left: 14px }
+.opening small { font-size: 11px; font-weight: 700; color: var(--soft); letter-spacing: .12em }
+.opening strong { font: italic 700 26px/1.05 var(--race) }
+@keyframes count-in { from { opacity: 0; transform: scale(1.13) } }
+#game[data-screen="countdown"] .start-cue { display: flex }
+#game[data-screen="countdown"] :is(.guide,.speed) { visibility: hidden }
+#game[data-screen="countdown"] .mobile-controls { pointer-events: none; opacity: .6 }
+#game[data-screen="race"] .guide { animation: reveal .17s ease-out }
+@keyframes reveal { from { opacity: 0 } }
+@media (min-height: 560px) and (hover:hover) {
+  #game[data-screen="race"] .flash:not(:empty) { animation: reveal .09s ease-out }
+}
+
+/* Dialogs use the current course frame. No full-screen background blur. */
+.modal {
+  z-index: 4; padding-top: var(--top);
+  background: linear-gradient(90deg,#030917fa 0%, #030917f2 26%, #030917b3 44%, #03091740 74%);
+}
+#game[data-screen="paused"] .race { visibility: hidden }
+.panel { width: min(38vw,460px) }
+.panel h2 { --display-size: clamp(59px,10.5vh,96px); letter-spacing: -.025em; line-height: .96; margin-bottom: 12px }
+.tips { display: grid; gap: 12px; font-size: 16px; line-height: 1.45; color: var(--soft); margin: 21px 0 30px }
+.tips .express-copy { color: var(--amber) }
+.dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.dialog-actions .primary, .result .secondary { grid-column: 1 / -1 }
+.dialog-actions .primary { justify-content: center }
+.result .eyebrow { margin-bottom: 12px }
+.result .eyebrow svg { width: 24px; height: 24px }
+.result-duration { display: flex; align-items: center; gap: 24px }
+#result-time { --display-size: clamp(52px,8.5vh,80px); color: var(--aqua) }
+#comparison { display: grid; gap: 3px; border-left: 1px solid var(--line); padding: 3px 0 3px 18px }
+#prior-time { font-size: 20px; color: var(--paper) }
+#result-ghost { margin: 12px 0 0; font-size: 17px; color: var(--amber); font-weight: 700 }
+.record #result-ghost { color: var(--aqua) }
+.result-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 15px 20px; border-block: 1px solid var(--line);
+  padding: clamp(12px,2.4vh,24px) 0; margin: clamp(18px,3.5vh,30px) 0;
+}
+.result-grid > div { display: grid; gap: 3px }
+.result-grid strong { --display-size: 29px }
+
+
+/* Room for narrow keyboards, touch screens and browser safe areas. */
+@media (max-width: 1000px) {
+  :root { --margin: 22px }
+  .menu, .modal { padding-left: max(var(--left),4vw) }
+  .menu-card, .panel { width: min(37vw,370px); min-width: 285px }
+  .route { gap: .55em }
+  .route span::before { padding-right: .55em }
+  .icon-button { padding: 0; font-size: 0 }
+  .race-metrics { column-gap: 12px; padding: 5px 15px 7px 10px }
+  .clock strong { --display-size: 37px }
+  .combo { padding-left: 12px }
+  .combo strong { --display-size: 28px }
+  .route-progress { width: 35vw }
+  .race-help { gap: 12px; font-size: 12px }
+}
+@media (any-pointer: coarse), (max-width: 760px) {
+  .keyboard { display: none !important }
+  .touch { display: inline !important }
+  :root { --margin: 15px; --top: max(14px,env(safe-area-inset-top)); --bottom: max(18px,env(safe-area-inset-bottom)) }
+  .icon-button { padding: 0; font-size: 0 }
+  .mobile-controls {
+    display: flex; justify-content: space-between; align-items: flex-end; gap: 6px;
+    position: absolute; bottom: var(--bottom); left: var(--left); right: var(--right);
+    pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .mobile-controls > div { display: flex; align-items: flex-end; gap: clamp(6px,2vw,14px) }
+  .mobile-controls button {
+    --size: clamp(55px,16vw,86px);
+    display: flex; flex-direction: column; gap: 3px; touch-action: none;
+    width: var(--size); height: var(--control-h); min-width: 48px; min-height: 48px;
+    border-radius: 12px; background: #041121ed; border: 1.5px solid #a2cde1bc;
+    box-shadow: inset 0 -3px 0 #c6deff23,0 3px 18px #020e1e4d;
+    font-size: 12px; line-height: 1.2; letter-spacing: .03em;
+    transition: transform .08s;
+  }
+  .mobile-controls button svg { width: 29px; height: 24px }
+  [data-control="left"] svg { transform: scaleX(-1) }
+  [data-control="brake"] i { width: 24px; height: 12px; border-block: 4px solid currentColor; margin: 4px 0 }
+  .mobile-controls .pulse-control {
+    color: var(--aqua); border-color: var(--aqua); width: calc(var(--size) + 12px);
+    height: calc(var(--control-h) + 7px); font-weight: 700;
+  }
+  .mobile-controls .pulse-control svg { width: 28px; height: 26px }
+  .mobile-controls button:active, .mobile-controls button.held:not(.pulse-control),
+  #guide.ready:not([hidden]) ~ .mobile-controls .pulse-control {
+    background-color: var(--aqua); border-color: var(--aqua); color: var(--ink);
+  }
+  #guide.ready.express:not([hidden]) ~ .mobile-controls .pulse-control { background-color: var(--amber); border-color: var(--amber) }
+  .speed { bottom: calc(var(--bottom) + var(--control-h) + 18px); width: 120px; padding: 3px 9px 9px }
+  .velocity { gap: 5px }
+  .speed strong { --display-size: 42px }
+  .speed small { font-size: 11px }
+  .speed-track { height: 6px; margin-top: 5px }
+  #boost-label { top: -18px; left: 7px; font-size: 12px }
+}
+@media (max-width: 760px) and (min-height: 541px), (max-aspect-ratio: 1/1) {
+  .menu {
+    background: linear-gradient(180deg,#040c1bfa 0%, #040c1bd9 21%,#040c1b24 43%,#040c1b00 55%, #040c1bec 77%, #040c1bfd 100%);
+    padding: calc(var(--top) + clamp(64px,9vh,100px)) max(var(--right),6vw) var(--bottom) max(var(--left),6vw);
+    align-items: stretch;
+  }
+  .menu-card { display: flex; flex-direction: column; justify-content: space-between; gap: 20px; width: min(100%,490px); justify-self: center; min-width: 0 }
+  .brand { gap: 9px; font-size: 13px }
+  .brand svg { width: 33px; height: 28px }
+  h1 { width: min(84%,38vh); margin-bottom: clamp(12px,2vh,20px) }
+  .eyebrow { font-size: 12px; margin-bottom: 12px }
+  .route { font-size: clamp(12px,3.2vw,15px); text-shadow: 0 1px 5px var(--ink) }
+  .route strong { font-size: 1.32em }
+  .intro { font-size: 15px; margin: 10px 0 17px; max-width: 44ch }
+  .record-line { margin: 0 }
+  .primary { min-height: 58px; justify-content: center; font-size: 17px }
+  .fine, .compat-notice { text-align: center; margin-top: 11px; font-size: 12px }
+  .modal { padding: var(--top) max(6vw,var(--right)) var(--bottom) max(6vw,var(--left)); background: #030b19e8 }
+  .panel { min-width: 0; width: min(100%,425px); justify-self: center }
+  .panel h2 { --display-size: clamp(52px,15vw,80px) }
+  #result-time { --display-size: clamp(46px,15vw,74px) }
+  .result-duration { gap: 16px }
+  #comparison { padding-left: 13px }
+  #prior-time { font-size: 18px }
+  #result-ghost { font-size: 16px }
+}
+@media (max-width: 760px) and (min-height: 541px) {
+  .race { --route-y: calc(var(--top) + 71px); --guide-y: calc(var(--route-y) + 49px); --call-y: calc(var(--guide-y) + 87px) }
+  .race-metrics { padding: 1px 12px 4px 9px; align-items: start; column-gap: 15px }
+  .clock small { position: absolute; clip-path: inset(50%) }
+  .clock strong { --display-size: 36px }
+  .personal { margin-top: 2px }
+  .personal strong { font-size: 13px }
+  .combo { padding: 4px 0 0 12px; gap: 4px }
+  .combo small, .personal small { font-size: 10px }
+  .combo strong { --display-size: 26px }
+  .route-progress { width: auto; left: var(--left); right: var(--right); transform: none }
+  .route-label { font-size: 10px; letter-spacing: .09em }
+  #distance { font-size: 12px }
+  .bar { margin-top: 5px }
+  .guide { width: 232px; padding: 9px 12px }
+  .gate-type strong { --display-size: 25px }
+  .steer .gate-call { --display-size: 23px }
+  .flash { --display-size: 20px }
+  .countdown { --display-size: 80px }
+}
+@media (max-width: 370px) {
+  :root { --margin: 10px }
+  .hud-actions { gap: 6px }
+  .race { --control-h: 62px }
+  .race-metrics { column-gap: 8px; padding-left: 6px }
+  .clock strong { --display-size: 32px }
+  .combo { padding-left: 8px }
+  .route { font-size: 11.5px; gap: .45em }
+  .route span::before { padding-right: .45em }
+  .menu .primary, .panel .primary { min-height: 52px }
+  .menu-card .intro, .tips { font-size: 14px }
+  .result-grid { gap: 12px; margin: 16px 0; padding: 12px 0 }
+  .result-grid small { letter-spacing: .07em; font-size: 10px }
+  #result-ghost { font-size: 15px }
+  .secondary { padding: 0 8px; font-size: 11px }
+  #prior-time { font-size: 16px }
+}
+@media (max-height: 670px) and (min-width: 761px) {
+  .menu { padding-top: calc(var(--top) + 55px) }
+  .menu-card { width: min(35vw,400px) }
+  h1 { width: min(100%,52vh); margin-bottom: 18px }
+  .menu-card .intro { margin: 9px 0 15px; font-size: 15px }
+  .eyebrow { margin-bottom: 10px }
+  .fine, .compat-notice { margin-top: 8px; font-size: 12px }
+  .menu .keys { margin-top: 11px }
+}
+@media (max-height: 670px) {
+  .race { --guide-y: calc(var(--top) + 45px); --call-y: calc(var(--guide-y) + 78px) }
+  .guide { width: 228px; padding: 7px 12px }
+  .gate-type strong, .steer .gate-call { --display-size: 23px }
+  .flash { --display-size: 19px }
+}
+@media (max-height: 670px) and (max-width: 760px) {
+  .race { --route-y: calc(var(--top) + 63px); --guide-y: calc(var(--route-y) + 39px); --call-y: calc(var(--guide-y) + 75px) }
+  .gate-dots { display: none }
+  .guide { padding: 7px 12px }
+  .countdown { --display-size: 66px }
+}
+
+
+/* Compact landscape keeps the entire launch, first action and timing
+   cue above the fold rather than pushing them beneath a scroll area. */
+@media (max-height: 540px) {
+  :root { --margin: 14px; --top: max(9px, env(safe-area-inset-top)); --bottom: max(12px,env(safe-area-inset-bottom)) }
+  .hud-top { align-items: flex-start }
+  .brand { gap: 7px; font-size: 11px; margin-top: 4px }
+  .brand svg { width: 25px; height: 22px }
+  .icon-button { min-width: 44px; min-height: 44px; padding: 0; font-size: 0 }
+  .menu, .modal { padding-left: max(4.5vw,var(--left)); padding-right: max(4.5vw,var(--right)) }
+  .menu { padding-top: calc(var(--top) + 35px) }
+  .menu-card, .panel { width: min(37vw,360px); min-width: min(42vw,254px) }
+  .menu .eyebrow, .fine, .menu .keys { display: none }
+  h1 { width: min(95%,56vh); margin-bottom: 10px }
+  .route { font-size: 12px; gap: .55em }
+  .route strong { font-size: 1.24em }
+  .menu .intro { font-size: 14px; margin: 8px 0 12px; line-height: 1.35; max-width: 46ch }
+  .record-line { margin-top: 6px; font-size: 11px }
+  .record-line strong { font-size: 13px }
+  .primary { min-height: 47px; font-size: 15px; padding: 0 15px }
+  .secondary { min-height: 44px; padding: 0 10px; font-size: 11px }
+  .compat-notice { font-size: 11px; margin-top: 6px }
+  .race { --guide-y: var(--top); --call-y: calc(var(--top) + 72px); --control-h: 54px }
+  .race-metrics { padding: 2px 12px 4px 8px; align-items: start; column-gap: 9px }
+  .clock small { position: absolute; clip-path: inset(50%) }
+  .clock strong { --display-size: 30px }
+  .personal { margin-top: 1px }
+  .personal strong { font-size: 12px }
+  .combo { padding: 2px 0 0 8px; gap: 3px }
+  .combo small, .personal small { font-size: 9px }
+  .combo strong { --display-size: 24px }
+  .route-progress { width: min(23vw,192px); left: var(--left); top: calc(var(--top) + 64px); transform: none }
+  .route-label span:first-child, .gate-dots { display: none }
+  #distance { font-size: 11px }
+  .bar { margin-top: 5px }
+  .guide { width: 204px; padding: 6px 9px }
+  .gate-type small { font-size: 9px; letter-spacing: .04em }
+  .gate-type strong, .steer .gate-call { --display-size: 21px }
+  .gate-meter { margin-top: 5px; height: 3px }
+  .flash { --display-size: 17px; padding: 4px 9px 5px }
+  .countdown { --display-size: 64px }
+  .mobile-controls button { --size: clamp(54px,9vw,72px); border-radius: 9px; gap: 2px; font-size: 11px }
+  .mobile-controls .pulse-control { height: calc(var(--control-h) + 4px) }
+  .mobile-controls > div { gap: 8px }
+  .speed { left: var(--left); width: 107px; padding: 2px 6px 6px }
+  .speed strong { --display-size: 36px }
+  .speed small { font-size: 10px }
+  .speed-track { margin-top: 4px; height: 5px }
+  #boost-label { top: -17px; left: 3px; font-size: 11px }
+  .race-help { display: none }
+  .panel { width: min(100%,760px); display: grid; grid-template-columns: 1.25fr 1fr; column-gap: 5vw; align-items: start; justify-self: center }
+  .panel > * { grid-column: 1 }
+  .panel .dialog-actions { grid-column: 2; grid-row: 1 / span 6; align-self: center; grid-template-columns: 1fr; gap: 9px }
+  .panel .eyebrow { font-size: 11px; margin-bottom: 7px }
+  .panel h2 { --display-size: clamp(36px,11vh,56px); margin-bottom: 7px }
+  .modal { background: #030b19e8 }
+  .tips { display: block; font-size: 14px; line-height: 1.35; margin: 0 }
+  .tips p + p { margin-top: 8px }
+  #result-time { --display-size: clamp(36px,12vh,54px) }
+  #comparison { gap: 1px; padding-left: 12px }
+  #prior-time { font-size: 16px }
+  #result-ghost { margin-top: 5px; font-size: 14px }
+  .result-duration { gap: 13px }
+  .result-grid { gap: 7px 10px; margin: 13px 0 0; padding: 11px 0 0; border-bottom: none }
+  .result-grid small { font-size: 10px; letter-spacing: .05em }
+  .result-grid strong { --display-size: 23px }
+}
+@media (max-height: 365px) {
+  h1 { width: min(95%,47vh); margin-bottom: 7px }
+  .menu .intro { font-size: 13px; margin: 6px 0 9px }
+  .brand { margin-top: 0 }
+  .menu { padding-top: calc(var(--top) + 29px) }
+  .race { --call-y: calc(var(--top) + 66px); --control-h: 50px }
+  .speed { bottom: calc(var(--bottom) + var(--control-h) + 10px) }
+  .tips { font-size: 13px }
+  .result-grid { padding-top: 7px; margin-top: 8px }
+}
+@media (max-width: 620px) and (max-height: 540px) {
+  .guide { width: 188px }
+  .gate-type strong, .steer .gate-call { --display-size: 19px }
+  .gate-type small { font-size: 8px }
+  .steer { padding-left: 7px }
+  .combo small { font-size: 8px }
+  .clock strong { --display-size: 26px }
+  .flash { --display-size: 16px; max-width: 48vw }
+  .race-metrics { padding-right: 1px; column-gap: 5px }
+  .route-progress { width: 125px }
+  .panel .primary { gap: 8px; padding: 0 8px; font-size: 14px }
+  .panel .dialog-actions { gap: 7px }
+  .result .eyebrow { margin-bottom: 4px }
+  .hud-actions { gap: 5px }
+}
+@media (max-width: 510px) and (max-height: 540px) {
+  .menu-card, .panel { width: 100%; min-width: 0 }
+  .menu-card { display: flex; flex-direction: column; justify-content: space-between; gap: 9px; align-self: stretch }
+  .menu {
+    padding-top: calc(var(--top) + 52px);
+    background: linear-gradient(180deg,#040c1bf5 12%,#040c1b36 41%,#040c1b1a 53%,#040c1bf2 75%);
+  }
+  h1 { width: min(65%,36vh) }
+  .panel { display: block }
+  .dialog-actions, .panel .dialog-actions { margin-top: 13px; grid-template-columns: 1fr 1fr }
+  .race { --guide-y: calc(var(--top) + 58px); --call-y: calc(var(--top) + 122px) }
+  .route-progress { top:auto; bottom: calc(var(--bottom) + var(--control-h) + 20px); left: auto; right: var(--right) }
+  .flash { max-width: 92% }
+}
+@media (max-width: 760px) and (min-height: 541px) and (max-height: 620px) {
+  .race { --route-y: calc(var(--top) + 64px); --guide-y: calc(var(--route-y) + 29px); --call-y: calc(var(--guide-y) + 68px) }
+  .guide { padding: 5px 10px }
+  .flash { --display-size: 16px; padding: 4px 9px 5px }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+  button:active, .primary:hover svg { transform: none }
+}
+@media (forced-colors: active) {
+  button { border: 2px solid ButtonText }
+  .lane-cues .target { outline: 3px solid Highlight }
+  .guide.ready { border: 2px solid Highlight }
+}
+
+/* One shared guide and route legend for either renderer. */
+.route-board {
+ position: absolute; pointer-events: none; left: 50%; transform: translateX(-50%);
+ top: calc(100% + 6px); width: min(320px, 94vw); height: auto;
+}
+.race:has(.route-board:not([hidden])) .flash { top: calc(var(--call-y) + 55px) }
+.guide[data-fork=true] .gate-type small { font-size: 9px; letter-spacing: 0 }
+.guide:not(.ready) .lane-cues .express-lane,
+.guide:not(.ready) .lane-cues .express-lane::after { background: var(--amber) }
+.guide:not(.ready) .lane-cues .direct-lane,
+.guide:not(.ready) .lane-cues .direct-lane::after { background: var(--aqua) }
+.lane-cues .direct-lane::after { border-radius: 50% }
+#start + .icon-button, #resume + .icon-button {
+ grid-column: 1 / -1; min-height: 44px; padding-inline: 12px;
+ font-size: 12px; width: 100%; margin-top: 0 !important;
+}
+#start + .icon-button { margin-top: 8px !important }
+#start + .icon-button::before, #resume + .icon-button::before { display: none }
+#start + .icon-button[aria-pressed=true], #resume + .icon-button[aria-pressed=true] { color: var(--aqua) }
+@media (max-height: 540px) and (orientation: landscape) {
+ .route-board { width: min(264px, 46vw) }
+ .race:has(.route-board:not([hidden])) .flash { top: calc(var(--call-y) + 44px) }
+ .guide[data-fork=true] .gate-type small { font-size: 8px }
+}
+
+/* The last gate compares elapsed times. The existing board times one turn. */
+.personal strong {
+  font: italic 700 clamp(22px,2vw,29px)/1 var(--race);
+  font-variant-numeric: tabular-nums;
+}
+.route-label:has(#gate-gap:not([hidden])) .district-name { display: none }
+#gate-gap {
+  display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  background: var(--plate); border-left: 3px solid currentColor; border-radius: 0 3px 3px 0;
+  padding: 2px 8px; letter-spacing: .03em; font-size: 11px; line-height: 1;
+  color: var(--paper); box-shadow: 0 1px 4px #02081466;
+}
+#gate-gap[data-side=Ahead] { color: var(--aqua) }
+#gate-gap[data-side=Behind] { color: var(--amber) }
+#gate-gap strong { font: italic 700 21px/1 var(--race); text-transform: none; letter-spacing: 0 }
+#gate-gap .gap-gate { display: inline; color: var(--paper) }
+.gap-gate::before { content: "Ghost · " }
+@media (max-width: 1000px) {
+  .personal strong { font-size: 19px }
+  #gate-gap { gap: 5px; font-size: 10px; padding: 1px 6px }
+  #gate-gap strong { font-size: 18px }
+}
+@media (max-width: 760px) and (min-height: 541px) {
+  .race-metrics { padding-bottom: 2px }
+  #gate-gap { position: absolute; left: 0; bottom: calc(100% - 17px) }
+  .route-label:has(#gate-gap:not([hidden])) { justify-content: flex-end }
+}
+@media (max-height: 540px), (max-width: 510px) and (max-height: 670px) {
+  .personal strong { font-size: 17px }
+  #gate-gap { position: absolute; top: calc(100% + 5px); left: 0; bottom: auto; gap: 4px; padding: 2px 5px; font-size: 10px }
+  #gate-gap strong { font-size: 17px }
+  .gap-gate::before { content: "" }
+  #gate-gap .gap-gate { font: italic 700 14px/1 var(--race); letter-spacing: 0 }
+  .route-label:has(#gate-gap:not([hidden])) { justify-content: space-between; gap: 2px }
+  .route-label:has(#gate-gap:not([hidden]))::after { content: "Ghost"; color: var(--paper); letter-spacing: 0; font-size: 10px }
+}
+
+/* Small portrait screens reserve the top for timing and keep the fork in view. */
+@media (max-width: 510px) and (max-height: 670px) {
+  .race { --guide-y: calc(var(--top) + 62px); --call-y: calc(var(--guide-y) + 42px) }
+  .route-progress {
+    left: auto; right: var(--right); transform: none; width: 125px; top: auto;
+    bottom: calc(var(--bottom) + var(--control-h) + 20px);
+  }
+  .route-label .district-name { display: none }
+  #gate-gap { inset: auto 0 calc(100% + 5px) auto }
+  .guide { width: min(320px,94vw); padding: 5px 9px }
+  .gate-face { display: flex; justify-content: space-between; gap: 6px }
+  .gate-type, .steer { display: flex; align-items: center; gap: 7px }
+  .gate-type small, .guide[data-fork=true] .gate-type small { font-size: 9px; letter-spacing: 0 }
+  .gate-type strong, .steer .gate-call { --display-size: 19px; white-space: nowrap; padding-right: 0 }
+  .steer { padding-left: 7px }
+  .lane-cues { width: 49px; gap: 3px }
+  .gate-meter { height: 3px; margin-top: 4px }
+  .route-board { top: calc(100% + 4px) }
+  /* Once aligned the guide names the chosen line. Keep the physical sign visible. */
+  .guide.ready .route-board[data-phase=offer] { visibility: hidden }
+  .race:has(.route-board:not([hidden])) .flash { top: calc(var(--call-y) + 51px) }
+  .flash { --display-size: 16px; padding: 3px 8px 4px }
+}
+
+@media (max-width: 330px) and (max-height: 500px) {
+  .race { --guide-y: calc(var(--top) + 56px) }
+}
+
+/* Keep both launch buttons and the compatibility notice above the fold. */
+@media (min-width: 511px) and (max-height: 365px) {
+  .menu-card:has(#record-line:not([hidden])) h1 { width: min(58%,41vh); margin-bottom: 4px }
+  .menu-card .record-line {
+    position: absolute; right: 0; top: 9px; margin: 0; display: grid;
+    justify-items: end; gap: 3px; letter-spacing: .05em; font-size: 10px;
+  }
+  .record-line svg { display: none }
+  .record-line strong { font: italic 700 20px/1 var(--race); color: var(--paper) }
+  .menu .intro { margin-block: 4px 7px }
+}
+
+/* On short landscape screens reserve the first row for the split board. */
+@media (min-width: 511px) and (max-width: 650px) and (max-height: 540px) {
+  #gate-gap { top: calc(100% + 21px) }
+}
+/* Keep the wheel and road visible on compact screens. */
+@media (max-width: 360px) and (max-height: 530px) {
+  .route-progress { width: 76px; bottom: calc(var(--bottom) + var(--control-h) + 11px) }
+  .route-label:has(#gate-gap:not([hidden]))::after { content: none }
+  #gate-gap { display: grid; min-width: 62px; gap: 1px; justify-items: center }
+  #gate-gap .gap-gate::before { content: "Ghost"; display: block; text-align: center; font: 700 10px/1 var(--type) }
+}
+@media (min-width: 511px) and (max-height: 410px) and (orientation: landscape) {
+  .race:has(.route-board:not([hidden])) .flash {
+    left: auto; right: var(--right); top: calc(var(--top) + 59px); transform: none;
+    max-width: calc(27vw - var(--right) - 8px); padding: 5px 7px;
+  }
+}

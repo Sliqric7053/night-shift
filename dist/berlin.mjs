@@ -1,3 +1,4 @@
+import {roadCue,ink,alpha} from './road-cue.mjs';
 import {scuffs} from './contact.mjs';
 import * as T from 'three';
 import {createRouteSigns} from './route-cues.mjs';
@@ -227,19 +228,30 @@ function decorate(scene,library,uniforms,material,gateMat,expressMat,hazardMat,b
  }
  const signs=batchDecoration(plates,false),sparks=batchDecoration(glints,true);
  const shift=new T.Matrix4(),local=new T.Matrix4();
- let previous=-Infinity;
+ // Retire a passed portal after the rear tyre has cleared the posts.
+ // The raised chase camera crosses that plane a few metres later. Waiting
+ // for the next 8 m scenery batch puts the opaque lintel across the rider.
+ let previous=-Infinity,retired=-Infinity;
  return function update(d,clock,far){
   const section=Math.floor(d/8)*8;
-  if(section!==previous){
-   previous=section;
+  let passed=-Infinity;
+  for(const gate of GATES){
+   if(gate.d+1.3>d)break;
+   passed=gate.d
+  }
+  if(section!==previous||passed!==retired){
    const start=section-19,end=section+far+12;
    for(const {mesh,items} of draws){
+    const portal=mesh.name==='Gate'||mesh.name==='Express';
+    if(!portal&&section===previous)continue;
     let n=0;const limit=end+(mesh.name==='Tower'?54:0);
-    for(const entry of items)if(entry.d>=start&&entry.d<limit)mesh.setMatrixAt(n++,entry.transform);
+    for(const entry of items)if(entry.d>=start&&entry.d<limit&&(!portal||entry.d>passed))mesh.setMatrixAt(n++,entry.transform);
     mesh.count=n;mesh.visible=n>0;mesh.instanceMatrix.needsUpdate=true
    }
-   for(const sign of badges)sign.group.visible=sign.d>=start&&sign.d<end;
-   signs(start,end);sparks(start,end)
+   for(const sign of badges)sign.group.visible=sign.d>passed&&sign.d<end;
+   if(section!==previous)signs(start,end);
+   sparks(Math.max(start,passed),end);
+   previous=section;retired=passed
   }
   for(const {d:stop,car,basis} of trains){
    car.visible=stop>=d-12&&stop<d+far;
@@ -364,9 +376,38 @@ function contactTrail(scene){
  }
 }
 
+// Small projected strip shared with the 2D road. The quads sit just above the
+// road and remain depth-tested against the wheels, barriers and gate pillars.
+function forecast(scene){
+ const geo=new T.BufferGeometry(),pos=new T.BufferAttribute(new Float32Array(128*6*3),3);
+ const tint=new T.BufferAttribute(new Float32Array(128*6*4),4);
+ pos.setUsage(T.DynamicDrawUsage);tint.setUsage(T.DynamicDrawUsage);
+ geo.setAttribute('position',pos);geo.setAttribute('tint',tint);
+ const surface=drawSurface('Road guidance',geo,new T.ShaderMaterial({
+  transparent:true,depthWrite:false,side:T.DoubleSide,forceSinglePass:true,
+  vertexShader:'attribute vec4 tint; varying vec4 vInk; void main(){ vInk=tint;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader:'varying vec4 vInk;void main(){gl_FragColor=vInk;}'
+ }),scene);
+ const colors=ink.map((hex,i)=>[...hex.slice(1).match(/../g).map(c=>parseInt(c,16)/255),alpha[i]]);
+ let n=0;const p={};
+ function vertex(tone,x,d){
+  frame(d,x,.017,p);pos.setXYZ(n,p.x,p.y,p.z);
+  const c=colors[tone];tint.setXYZW(n++,c[0],c[1],c[2],c[3])
+ }
+ function quad(t,x,d,X,D,u,a,U,b){
+  vertex(t,x,d);vertex(t,X,D);vertex(t,u,a);
+  vertex(t,x,d);vertex(t,u,a);vertex(t,U,b)
+ }
+ return (s,cue)=>{
+  n=0;roadCue(s,cue,quad);surface.visible=n>0;
+  if(!n)return;
+  geo.setDrawRange(0,n);pos.needsUpdate=tint.needsUpdate=true
+ }
+}
+
 export async function makeView(canvas,gl,budget,reduced,signal,stage){
  const before=performance.now();
- const renderer=new T.WebGLRenderer({canvas,context:gl,alpha:false,antialias:!budget});
+ const renderer=new T.WebGLRenderer({canvas,context:gl,alpha:false,antialias:gl.getContextAttributes()?.antialias===true});
  renderer.setClearColor(0x152340);
  let shaderError=false;
  renderer.debug.onShaderError=(ctx,program,vertex,fragment)=>{
@@ -406,7 +447,7 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
   }),scene).renderOrder=-1;
   const asphalt=road(scene,uniforms,budget);
   const city=decorate(scene,library,uniforms,shell(),shell(0,0,1),shell(0,1,1),shell(0,0,1),budget);
-  const chips=contactTrail(scene);
+  const chips=contactTrail(scene),preview=forecast(scene);
   const player=courier(scene,bike,shell(1));
   const ghostMaterial=shell(1,0,0,0,.65);
   const ghost=courier(scene,bike.clone(true),ghostMaterial);
@@ -425,14 +466,14 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
    renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);camera.aspect=w/h;
    camera.updateProjectionMatrix()
   }
-  function update(s,mode,dt,record){
+  function update(s,mode,dt,record,hint=null){
    if(pendingMs){adapt(pendingMs);pendingMs=0}
    if(resizePending)resizeBuffer();
    const d=s.d,x=s.x,menu=mode==='menu',narrow=camera.aspect<.86;
    const boosted=s.boostLeft>0||s.expressLeft>0;
    if(d<lastD||menu||mode==='countdown'){cameraX=x;lean=0}
    const speed=clamp((s.speed-12)/30,0,1);
-   const g=GATES.find(g=>g.d>=d-5),h=HAZARDS.find(h=>h.d>=d-3);
+   const g=GATES.find(g=>g.d>=d-5&&(!hint||g.d<hint.d)),h=HAZARDS.find(h=>h.d>=d-3);
    uniforms.uD.value=d;uniforms.uX.value=x;uniforms.uTime.value=s.elapsed;
    uniforms.uBoost.value=Number(boosted);
    uniforms.uGate.value.set(g?LANES[g.lane]:0,g?.d??-100,Number(g?.express??false),g?1:0);
@@ -445,7 +486,7 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
    const corner=b.yaw-a.yaw;
    lean+=(-clamp((s.bank??s.vx*.052)+corner*.69,-.43,.43)-lean)*(1-Math.exp(-dt*12));
    player.pose(d,x,lean,-Math.atan2(s.vx,Math.max(24,s.speed))*.8,s.rider,corner,reduced);
-   chips(s,reduced);
+   chips(s,reduced);preview(s,hint);
    uniforms.uImpact.value=reduced?0:s.rider?.impact??0;
    const prior=record&&mode==='running'?ghostAt(record,s.elapsed):null;
    const separation=prior?Math.hypot(prior.d-d,prior.x-x):0;
