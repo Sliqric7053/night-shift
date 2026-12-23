@@ -38,7 +38,7 @@ function showCompatibility(reason){
  notice.textContent=reason==='no-webgl2'?'2D compatibility view · Open in a WebGL2-capable browser for the full Blender 3D experience.':'2D compatibility view · 3D rendering was interrupted. You can continue your ride.';
  $('local-note').after(notice);$('local-note').hidden=true;
  if(mode==='running'||mode==='countdown')canvas.focus({preventScroll:true});
- resize();drawCompat();
+ resize();
 }
 function renderView(dt){
  if(compatible){drawCompat();return}
@@ -168,10 +168,13 @@ function resize(){
  const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
  if(compatible){canvas.width=w;canvas.height=h}
  else view?.size();
- dirty=true;
- if(mode==='paused'||mode==='finished')renderView(0)
+ // ResizeObserver runs before paint, after animation callbacks. Redraw now
+ // so a changed game box never presents a cleared or stretched old buffer.
+ if(compatible||mode!=='loading')renderView(0)
 }
-window.addEventListener('resize',resize);
+// Mobile browser chrome can change 100dvh without a window resize event.
+if('ResizeObserver' in window)new ResizeObserver(resize).observe(game);
+else window.addEventListener('resize',resize);
 function loop(now){
  requestAnimationFrame(loop);if(mode==='loading')return;
  const dt=lastFrame?Math.min(.12,(now-lastFrame)/1000):0;lastFrame=now;

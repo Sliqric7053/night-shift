@@ -330,40 +330,107 @@ export function createRaceAudio({button,lanes,nextGate,gateCue,hapticAnchors=[]}
       lastBuzz=-1;
     }
   }
-  function paint(){
-    button.setAttribute('aria-pressed',String(!!ctx));
-    button.setAttribute('aria-label',ctx?'Disable sound':'Enable sound');
-    button.textContent=ctx?'SOUND ON':'SOUND OFF';
+  // A context can exist indefinitely without ever producing audio on iOS.
+  // Keep the touch target in place. The HUD hides button text on small screens.
+  let state='off',timer,session,modeNow='menu',lastTime=0,lastChange=0;
+  const status=document.createElement('span');
+  status.id='sound-status';status.setAttribute('role','status');status.setAttribute('aria-atomic','true');
+  button.after(status);
+  const labels={off:'Enable sound',starting:'Cancel sound startup',on:'Disable sound',
+    interrupted:'Resume sound',retry:'Retry sound',unavailable:'Sound unavailable in this browser'};
+  function paint(next=state){
+    state=next;
+    const on=state==='on',help=state==='interrupted'||state==='retry';
+    button.dataset.sound=state;
+    button.setAttribute('aria-pressed',String(on));
+    button.setAttribute('aria-label',labels[state]);
+    button.textContent=on?'SOUND ON':help?'RETRY SOUND':'SOUND OFF';
+    const prompt=help?'Tap speaker to retry':state==='unavailable'?'Sound unavailable':'';
+    status.className=prompt?'':'sr-only';
+    status.style.cssText=prompt?'position:absolute;top:calc(100% + 2px);right:0;pointer-events:none;white-space:nowrap;padding:2px 5px;background:var(--ink);color:var(--amber);border-radius:3px;font:700 11px/1 var(--type)':'';
+    status.textContent=prompt||(on?'Sound on':state==='starting'?'Starting sound':'Sound off');
     for(const b of toggles){
       b.setAttribute('aria-pressed',String(haptics));
       b.textContent=haptics?'HAPTICS ON':'HAPTICS OFF';
       b.hidden=motion.matches;
     }
   }
-  function mute(){
+  function release(next){
+    clearTimeout(timer);
     const old=ctx;ctx=null;
-    score.disconnect();
+    if(old)old.onstatechange=null;
+    try{score.disconnect()}catch{}
     if(!haptics)score.reset(true);
-    if(old)setTimeout(()=>{try{old.close().catch(()=>{})}catch{}},45);
-    paint();
+    if(old){
+      const close=()=>{try{old.close().catch(()=>{})}catch{}};
+      if(next==='off'&&state==='on'&&modeNow!=='menu')setTimeout(close,45);else close();
+    }
+    try{
+      if(session&&session.api.type==='playback')session.api.type=session.prior;
+    }catch{}
+    session=null;
+    paint(next);
   }
-  // Resume only from the sound, start or resume gesture. A denied or interrupted
-  // context must never throw out of the game loop, or leave sound shown as enabled.
+  function enable(confirm=false){
+    const Context=window.AudioContext||window.webkitAudioContext;
+    if(!Context){paint('unavailable');return}
+    // On supporting WebKit, route explicitly requested sound as media. Leave
+    // capture sessions alone and restore the page's prior policy on release.
+    try{
+      const api=navigator.audioSession,prior=api?.type;
+      if(prior==='auto'||prior==='ambient'){api.type='playback';session={api,prior}}
+    }catch{}
+    try{
+      const active=ctx=new Context({latencyHint:'interactive'});
+      const epoch=active.currentTime,deadline=performance.now()+1500;
+      paint('starting');
+      function check(){
+        if(ctx!==active)return;
+        clearTimeout(timer);
+        if(state==='on'){
+          if(active.state!=='running')release('interrupted');
+          return;
+        }
+        if(active.state==='running'&&active.currentTime>epoch){
+          try{score.connect(active)}catch{release('retry');return}
+          lastChange=performance.now();lastTime=active.currentTime;
+          paint('on');
+        }else if(active.state==='closed'||performance.now()>=deadline)release('retry');
+        else timer=setTimeout(check,40);
+      }
+      active.onstatechange=check;
+      // Both operations stay in the activation handler. A blocked resume()
+      // may never settle. Never queue race events on a frozen audio clock.
+      if(active.state!=='running')active.resume().catch(()=>{if(ctx===active&&state==='starting')release('retry')});
+      const src=active.createBufferSource(),hz=active.sampleRate;
+      const ping=confirm&&modeNow==='menu';
+      src.buffer=active.createBuffer(1,ping?Math.ceil(.075*hz):1,hz);
+      if(ping){
+        const data=src.buffer.getChannelData(0);
+        for(let i=0;i<data.length;i++)data[i]=.035*Math.sin(2*Math.PI*523*i/hz)*Math.sin(Math.PI*i/data.length)**2;
+      }
+      src.connect(active.destination);src.start();
+      check();
+    }catch{release('retry')}
+  }
   function wake(){
-    if(!ctx||ctx.state==='running')return;
-    const active=ctx;
-    try{active.resume().catch(()=>{if(active===ctx)mute()})}catch{mute()}
+    // Called by the existing Start and Resume actions, never by a frame,
+    // orientation change or page restore. A fresh context avoids stale cues.
+    if(document.hidden||!navigator.userActivation?.isActive)return;
+    if(state==='on'&&ctx.state!=='running')release('interrupted');
+    if(state==='interrupted')enable();
   }
   button.addEventListener('click',event=>{
-    if(!event.isTrusted)return;
-    if(ctx){mute();return}
-    try{
-      ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
-      wake();
-      if(ctx)score.connect(ctx);
-      paint();
-    }catch{mute()}
+    if(!event.isTrusted||document.hidden)return;
+    if(state==='on'&&ctx.state!=='running')release('interrupted');
+    if(ctx)release('off');else enable(true);
   });
+  function background(){
+    stopBuzz();
+    if(ctx)release(state==='on'?'interrupted':'retry');
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)background()});
+  window.addEventListener('pagehide',background);
   if(typeof navigator.vibrate==='function'&&window.matchMedia('(any-pointer: coarse)').matches){
     for(const anchor of hapticAnchors.filter(Boolean)){
       const b=document.createElement('button');
@@ -383,13 +450,22 @@ export function createRaceAudio({button,lanes,nextGate,gateCue,hapticAnchors=[]}
   }
   paint();
   function frame(s,mode,options){
-    if(!ctx&&!haptics){
+    modeNow=mode;
+    if(state==='on'){
+      if(ctx.state!=='running')release('interrupted');
+      else if(mode==='running'||mode==='countdown'){
+        const t=ctx.currentTime;
+        if(t!==lastTime){lastTime=t;lastChange=performance.now()}
+        else if(performance.now()-lastChange>1500)release('retry');
+      }
+    }
+    if(state!=='on'&&!haptics){
       if(mode==='menu'||mode==='countdown')score.reset();
       return;
     }
     if(document.hidden)mode='paused';
     if(mode==='paused'||mode==='menu'||mode==='countdown')stopBuzz();
-    try{score.frame(s,mode,options)}catch{mute()}
+    try{score.frame(s,mode,options)}catch{release('retry')}
   }
   return {frame,wake};
 }

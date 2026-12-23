@@ -21,8 +21,11 @@ test('frozen gameplay, score and UI files match and the concept image has the ap
  for(const item of entries){
   const [sha,path]=item.split(/\s+/);
   if(['dist/game.mjs','dist/berlin.mjs','dist/berlin-2d.mjs','dist/style.css','dist/experience.mjs','dist/route-cues.mjs'].includes(path))continue;
-  // The only image difference is removal of the File text chunk from the PNG.
-  const expected=path==='dist/assets/concept.png'?'fded7707247aa1e4f02166e51412c5311b9d8905da793a7c3d3e46f29e54a58f':sha;
+  // The sanitized PNG and mobile audio lifecycle have independent approved hashes.
+  const expected={
+   'dist/assets/concept.png':'fded7707247aa1e4f02166e51412c5311b9d8905da793a7c3d3e46f29e54a58f',
+   'dist/race-audio.mjs':'297001099ec5c999533f15b7549d9bb1c71d2214f6ec5e79b18a35c3ab596f51'
+  }[path]??sha;
   assert.equal(createHash('sha256').update(readFileSync(path)).digest('hex'),expected,path);
  }
 });

@@ -16,7 +16,9 @@ function faces(s,q){
  return rows;
 }
 test('the corrected baseline preserves the released renderer and every immutable file',()=>{
- for(const f of ['index.html','race-core.mjs','race-audio.mjs','berlin-shaders.mjs','contact.mjs','route.mjs','assets/district.glb','assets/courier.glb','assets/spire.glb']){
+ // Mobile activation and recovery changed. The lifecycle test compares the unchanged race mix.
+ assert.equal(createHash('sha256').update(read('../dist/race-audio.mjs')).digest('hex'),'297001099ec5c999533f15b7549d9bb1c71d2214f6ec5e79b18a35c3ab596f51');
+ for(const f of ['index.html','race-core.mjs','berlin-shaders.mjs','contact.mjs','route.mjs','assets/district.glb','assets/courier.glb','assets/spire.glb']){
   assert.deepEqual(read('../dist/'+f),read('../tests/fixtures/v3/dist/'+f));
  }
  const released=read('../tests/fixtures/v3/RUNTIME-SHA256SUMS').toString().trim().split('\n');

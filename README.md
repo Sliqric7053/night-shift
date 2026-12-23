@@ -22,6 +22,12 @@ Open [the local game](http://127.0.0.1:8000/). There is no build step. WebGL2 re
 
 Touch controls are also available. Sound and supported haptics start off and can be enabled separately.
 
+## Playing on a phone
+
+Turn the phone sideways for a wider view. Both rendering modes adjust to changes in the game area, including the browser bars opening and closing. On wide screens the chase camera narrows the angle to reduce distortion at the edges.
+
+Tap the speaker to enable sound. A short confirmation plays if you enable it in the menu. If playback stops after an interruption, tap the speaker to retry. Start or Resume can also recover sound you enabled earlier. A deliberate mute stays off. If the speaker indicator is active but you hear nothing, check media volume, connected headphones and Silent Mode. The game cannot measure physical speaker output.
+
 ## Reading the road
 
 The arrow marks a direct line. The bolt gives a longer boost and requires a later transfer. At the second fork, hold left through the central barrier before crossing right on the express route. The direct route stays right.
@@ -32,7 +38,7 @@ The comparison at a gate uses elapsed time from the start. **Last 54 m** compare
 
 ## Tests and replay
 
-Run from the repository root with Node.js 24. All race inputs and comparison files live in `tests/fixtures/`. The core tests run offline with Node alone. Two drawing checks use the optional `@napi-rs/canvas` package (tested with 0.1.100). Six browser checks use Playwright (tested with 1.62.1) and Chromium. Node reports these optional checks as skipped when their dependencies are absent. To run the browser checks, install Playwright and its Chromium build, or set `TEST_CHROMIUM` to the path of your Chromium executable with Playwright installed.
+Run from the repository root with Node.js 24. All race inputs and comparison files live in `tests/fixtures/`. The core tests run offline with Node alone. Two drawing checks use the optional `@napi-rs/canvas` package (tested with 0.1.100). Eight browser checks use Playwright (tested with 1.62.1) and Chromium. Node reports these optional checks as skipped when their dependencies are absent. To run the browser checks, install Playwright and its Chromium build, or set `TEST_CHROMIUM` to the path of your Chromium executable with Playwright installed.
 
 ```sh
 node --test *.test.mjs checks/*.test.mjs
@@ -40,7 +46,9 @@ node analyze.mjs
 node bend-trials.mjs
 ```
 
-The browser checks replay the same three synthetic rides in software WebGL2 and in the 2D fallback. Each compares 30 steps around the 520 m block with a previous entry point. A controlled clock drives the actual keyboard event handlers. The test reads the game state through an observer added in memory and serves only local files. It checks both visible and announced guidance, the timing of each warning and the eventual collision feedback.
+Two browser checks resize the game area without a window resize and verify equal horizontal and vertical projection scales. Six more replay the same three synthetic rides in software WebGL2 and in the 2D fallback. Each compares 30 steps around the 520 m block with a previous entry point. A controlled clock drives the actual keyboard event handlers. The test reads the game state through an observer added in memory and serves only local files. It checks both visible and announced guidance, the timing of each warning and the eventual collision feedback.
+
+The audio tests use a simulated clock and Web Audio API to cover opt-in, interruptions, retries, mute and audio session restoration. The mobile regression check pins the four intentional changes against the previous 29-file runtime manifest.
 
 The replay commands write synthetic results to the ignored `test-results/` directory. The tests compare held-input forecasts, corrections, pavement geometry, collision outcomes, scores, audio events and saved samples. A release check validates every file in `dist/` against `RUNTIME-SHA256SUMS`. Scripted replay cannot measure human reaction time or certify performance on a phone or GPU.
 

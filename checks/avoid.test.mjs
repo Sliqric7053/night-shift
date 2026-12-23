@@ -54,7 +54,7 @@ test('every predicted immediate risk produces a valid single direction or a neut
  }
  assert(checks>600);assert(neutral>0);console.log('Risk instructions verified',checks,'including',neutral,'neutral');
 });
-test('only the four guidance modules and the sanitized concept image change from the first v4 candidate',()=>{
+test('only the approved guidance, camera, audio and sanitized image changes differ from the first v4 candidate',()=>{
  const hashes=path=>new Map(readFileSync(path,'utf8').trim().split('\n').map(line=>{
   const [sha,file]=line.split(/\s+/);return [file,sha];
  }));
@@ -63,7 +63,9 @@ test('only the four guidance modules and the sanitized concept image change from
  assert.equal(prior.size,29);
  assert.deepEqual([...prior.keys()].sort(),[...current.keys()].sort());
  assert.deepEqual([...current.keys()].filter(k=>current.get(k)!==prior.get(k)).sort(),
-  ['dist/assets/concept.png','dist/experience.mjs','dist/game.mjs','dist/road-cue.mjs','dist/route-cues.mjs']);
- for(const f of ['berlin.mjs','berlin-2d.mjs','projected-cue.mjs','style.css','race-core.mjs','race-audio.mjs','experience-math.mjs','index.html'])
+  ['dist/assets/concept.png','dist/berlin-2d.mjs','dist/berlin.mjs','dist/experience.mjs','dist/game.mjs','dist/race-audio.mjs','dist/road-cue.mjs','dist/route-cues.mjs']);
+ // The mobile release replaces the audio lifecycle. Pin those bytes separately.
+ assert.equal(createHash('sha256').update(readFileSync('dist/race-audio.mjs')).digest('hex'),'297001099ec5c999533f15b7549d9bb1c71d2214f6ec5e79b18a35c3ab596f51');
+ for(const f of ['projected-cue.mjs','style.css','race-core.mjs','experience-math.mjs','index.html'])
   assert.equal(createHash('sha256').update(readFileSync('dist/'+f)).digest('hex'),prior.get('dist/'+f),f);
 });

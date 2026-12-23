@@ -39,9 +39,11 @@ export function paintRace(c,s,record,mode,reduced,hint=null){
  if(!sky||w!==skyW||h!==skyH)sky=sunset(w,h);
  c.drawImage(sky,0,0);
  const rise=.4*Math.min(1,Math.max(0,(s.d-470)/31),Math.max(0,(553-s.d)/28));
- const d=s.d,cam=frame(d-5.7,s.x*(w<h?.88:.67),2.52+rise),here=frame(d),next=frame(d+13);
+ // Use the same lens and distance compensation as the 3D chase camera.
+ const zoom=mode==='menu'?1:Math.min(1.18,Math.max(1,w/h*9/16));
+ const d=s.d,cam=frame(d-5.7*zoom,s.x*(w<h?.88:.67),2.52+rise),here=frame(d),next=frame(d+13);
  const yaw=here.yaw*.7+next.yaw*.3,cs=Math.cos(yaw),sn=Math.sin(yaw);
- const focal=Math.min(h*.89,w*1.13)*(s.boostLeft>0&&!reduced?.932:1);
+ const focal=Math.min(h*.89,w*1.13)*zoom*(s.boostLeft>0&&!reduced?.932:1);
  const horizon=h*.449+focal*here.grade;
  function project(x,height,dist){
   const pt=frame(dist,x,height);

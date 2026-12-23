@@ -497,6 +497,9 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
    // The skyline landmark stays distant; a small world-space parallax avoids the
    // discontinuity of recycling the tower every time a road tile rolls over.
    spire.position.set(a.x+21-a.x*.23,a.y-5,a.z-154);
+   // Beyond 16:9, trade peripheral field of view for a longer chase lens.
+   // Move the camera back with the lens so the rear wheel stays in frame.
+   const zoom=menu?1:clamp(camera.aspect*9/16,1,1.18),wide=zoom-1;
    if(menu){
     frame(d-(narrow?3.91:2.945),narrow?1.26:2.264,narrow?1.79:1.443,camLoc);
     frame(d+.691,narrow?-.34:-2.65,narrow?1.173:.951,target);
@@ -504,17 +507,20 @@ export async function makeView(canvas,gl,budget,reduced,signal,stage){
    }else{
     const follow=narrow?.91:.64;
     cameraX+=(x*follow-cameraX)*(1-Math.exp(-dt*(narrow?13:7.7)));
-    const distance=narrow?6.28:5.09;
+    const distance=narrow?6.28:5.09*zoom;
     const rise=.52*T.MathUtils.smoothstep(d,470,501)*(1-T.MathUtils.smoothstep(d,525,553));
-    frame(d-distance,cameraX,(narrow?2.45:2.34)+rise,camLoc);
-    frame(d+(narrow?9:12),cameraX*.65,1.32,target);
+    // Keep the horizon and near tyre in view as the vertical field narrows.
+    frame(d-distance,cameraX,(narrow?2.45:2.34)-1.2*wide+rise,camLoc);
+    frame(d+(narrow?9:12),cameraX*.65,1.32+5.2*wide,target);
     const desired=(narrow?66:58)+(reduced?0:speed*6+(boosted?2.2:0));
     if(mode==='countdown'||lastD<0)fov=desired;else fov+=(desired-fov)*(1-Math.exp(-dt*4));
    }
    camera.position.set(camLoc.x,camLoc.y,camLoc.z);
    camera.lookAt(look.set(target.x,target.y,target.z));
    if(!menu&&!reduced)camera.rotateZ(clamp(-lean*.078+corner*.071,-.042,.042));
-   if(Math.abs(camera.fov-fov)>.008){camera.fov=fov;camera.updateProjectionMatrix()}
+   if(camera.zoom!==zoom||Math.abs(camera.fov-fov)>.008){
+    camera.zoom=zoom;camera.fov=fov;camera.updateProjectionMatrix()
+   }
    lastD=d
   }
   function render(){
